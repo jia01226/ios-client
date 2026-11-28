@@ -1110,6 +1110,10 @@ struct MedsPage: View {
         }
     }
     private func taken(_ slot: MedSlot) -> Bool { slot.keys.contains { store.doseTaken($0) } }
+    private func byKe(_ slot: MedSlot) -> Bool {
+        let today = store.snapshot?.meds.today ?? [:]
+        return slot.keys.contains { k in store.doseTaken(k) && today[k]?.taken == true && today[k]?.author == "ke" }
+    }
 
     /// 下一格：按早上→中午→晚饭后→睡前，第一格还没吃的（11-28 她：时间不固定，不按几点算）
     private func nextSlot(_ slots: [MedSlot]) -> MedSlot? { slots.first { !taken($0) } }
@@ -1176,7 +1180,8 @@ struct MedsPage: View {
                             } else {
                                 Text("\(slot.meds.count)").font(KeFont.number(28, .title))
                             }
-                            Text(on ? "吃了" : (late ? "漏了？" : "还没吃")).font(KeFont.body(11))
+                            // 11-28 她：柯也能点（她跟柯说吃了，柯帮她记）——柯点的写「柯点的」
+                            Text(on ? (byKe(slot) ? "柯点的" : "吃了") : (late ? "漏了？" : "还没吃")).font(KeFont.body(11))
                         }
                         .foregroundStyle(on ? Color.white : (late ? KeColor.accentText : KeColor.ink))
                         .frame(maxWidth: .infinity).frame(height: 104)
