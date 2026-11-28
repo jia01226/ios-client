@@ -323,11 +323,7 @@ struct KeSettingsHome: View {
 
             KeSettingsGroup("模型") {
                 KeSettingsRow(title: "模型", value: modelName, id: "settings-row-model") { onPick(.model) }
-                // 11-28 她：额度也要一根小进度条，跟窗口用量那行一样，一眼知道还剩多少（条长 = 还剩的）
-                KeSettingsRow(title: "额度", value: quota?.compactRemainingText,
-                              valueTint: quota?.isRunningLow == true ? Ink.negative : nil,
-                              progress: quotaFill,
-                              id: "settings-row-quota") { onOpenTool(.usage) }
+                // 11-28：额度挪到顶上粉卡里
                 KeSettingsRow(title: "思考深度", value: store.settings?.effortLevel?.title,
                               last: true, id: "settings-row-effort") { onPick(.effort) }
             }
@@ -348,8 +344,7 @@ struct KeSettingsHome: View {
             }
 
             KeSettingsGroup("聊天窗口") {
-                KeSettingsRow(title: "窗口用量", value: windowUsage, progress: windowFill,
-                              id: "settings-row-window") { onPick(.window) }
+                // 11-28：窗口用量挪到顶上粉卡里
                 KeSettingsRow(title: "清理窗口", id: "settings-row-wash") { onPick(.window) }
                 KeSettingsRow(title: "换新窗口", id: "settings-row-rotate", action: onStartPick)
                 KeSettingsRow(title: "已固定的对话", value: store.window.map { "\($0.pins.count) 段" },
@@ -382,32 +377,77 @@ struct KeSettingsHome: View {
     }
 
     /// 柯：头像、名字、现在用的哪个模型。点进去换模型。
+    /// 11-28 她要的样子：一整块淡粉卡——上面素头像「柯」+ 模型，下面两块白：本期额度、聊天窗口，各一根小进度条
     private var profile: some View {
-        Button { onPick(.model) } label: {
-            HStack(spacing: 14) {
-                Text("柯")
-                    .font(Ink.song(22))
-                    .foregroundStyle(Ink.accent)
-                    .frame(width: 54, height: 54)
-                    .background(Circle().fill(Ink.accent.opacity(0.09)))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("柯")
-                        .font(Ink.song(20))
-                        .foregroundStyle(Ink.primary)
-                    Text(modelName ?? "还没读到模型")
-                        .font(Ink.latin(12))
-                        .foregroundStyle(Ink.secondary)
-                        .lineLimit(1)
+        VStack(spacing: 14) {
+            Button { onPick(.model) } label: {
+                HStack(spacing: 14) {
+                    Text("柯").font(KeFont.title(24)).foregroundStyle(KeColor.accentText)
+                        .frame(width: 56, height: 56).background(Circle().fill(Color.white))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("柯").font(KeFont.title(20)).foregroundStyle(KeColor.ink)
+                        Text(modelName ?? "还没读到模型").font(KeFont.body(13)).foregroundStyle(KeColor.inkSoft).lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
+                    KeSettingsChevron()
                 }
-                Spacer(minLength: 8)
-                KeSettingsChevron()
+                .contentShape(Rectangle())
             }
-            .padding(.vertical, 12)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settings-profile")
+            HStack(spacing: 10) {
+                Button { onOpenTool(.usage) } label: {
+                    meterTile(title: "本期额度", badge: nil,
+                              value: Text(quota?.compactRemainingText ?? "—").font(KeFont.body(20, .semibold))
+                                  .foregroundStyle(quota?.isRunningLow == true ? Ink.negative : KeColor.ink),
+                              fill: quotaFill, tint: KeColor.accentText)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("settings-row-quota")
+                Button { onPick(.window) } label: {
+                    meterTile(title: "聊天窗口", badge: (windowFill ?? 0) >= 0.75 ? "快满了" : nil,
+                              value: windowValue, fill: windowFill, tint: Color(hex: 0x8E78C2))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("settings-row-window")
+            }
         }
-        .buttonStyle(.plain)
-        .overlay(alignment: .bottom) { KeSettingsLine() }
-        .accessibilityIdentifier("settings-profile")
+        .padding(16)
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(KeColor.accent.opacity(0.3)))
+        .padding(.bottom, 8)
+    }
+
+    private var windowValue: Text {
+        guard let w = store.window else { return Text("—").font(KeFont.body(20, .semibold)) }
+        return Text(KeWindowFormat.wan(w.contextTokens).replacingOccurrences(of: " 万", with: "").replacingOccurrences(of: "万", with: ""))
+            .font(KeFont.body(20, .semibold)).foregroundColor(KeColor.ink)
+            + Text(" / \(KeWindowFormat.wan(w.rotateAt))").font(KeFont.body(12)).foregroundColor(KeColor.inkSoft)
+    }
+
+    private func meterTile(title: String, badge: String?, value: Text, fill: Double?, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(title).font(KeFont.body(12)).foregroundStyle(KeColor.inkSoft)
+                Spacer(minLength: 4)
+                if let badge {
+                    Text(badge).font(KeFont.body(11)).foregroundStyle(tint)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(tint.opacity(0.12)))
+                }
+            }
+            value.lineLimit(1).minimumScaleFactor(0.7)
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(KeColor.line)
+                    Capsule().fill(tint).frame(width: g.size.width * (fill ?? 0))
+                }
+            }
+            .frame(height: 5)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white))
+        .contentShape(Rectangle())
     }
 
     private var selectedOption: ChatModelOption? {
