@@ -47,6 +47,9 @@ struct ChatView: View {
     @FocusState private var inputFocused: Bool
     @State private var settingsOpen = false
     @State private var attachmentsOpen = false
+    /// 11-28 她：「在 Mac 上把截图直接发给柯」——剪贴板里有图就能 ⌘V / 点「粘贴截图」；也能把图拖进聊天
+    @State private var pasteboardHasImage = UIPasteboard.general.hasImages
+    @State private var dropTargeted = false
     @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var importingFile = false
     @State private var showingCamera = false
@@ -360,6 +363,40 @@ struct ChatView: View {
                 }
             )
             .swipeBackToClose(returnFromWindowPicker)
+        }
+        // 剪贴板里有图时 ⌘V 就是贴图（Mac 上 ⌃⇧⌘4 截图会直接进剪贴板）
+        .background {
+            if pasteboardHasImage {
+                Button("粘贴截图") { pasteImageFromClipboard() }
+                    .keyboardShortcut("v", modifiers: .command)
+                    .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in
+            pasteboardHasImage = UIPasteboard.general.hasImages
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            pasteboardHasImage = UIPasteboard.general.hasImages
+        }
+        // 从访达 / 桌面把截图拖进来
+        .onDrop(of: [.image], isTargeted: $dropTargeted) { providers in
+            for provider in providers.prefix(max(0, 9 - vm.pendingAttachments.count)) {
+                provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
+                    guard let data, let image = UIImage(data: data) else { return }
+                    Task { @MainActor in await attachScreenshot(image) }
+                }
+            }
+            return !providers.isEmpty
+        }
+        .overlay {
+            if dropTargeted {
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .strokeBorder(KeColor.accent, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+                    .background(KeColor.accentSoft.opacity(0.5))
+                    .overlay(Text("松手就发给柯").font(KeFont.body(17, .semibold)).foregroundStyle(KeColor.accentText))
+                    .padding(12)
+                    .allowsHitTesting(false)
+            }
         }
         .fileImporter(
             isPresented: $importingFile,
@@ -937,6 +974,24 @@ struct ChatView: View {
         }
     }
 
+    private func pasteImageFromClipboard() {
+        guard vm.pendingAttachments.count < 9, !vm.isUploading else { return }
+        guard let image = UIPasteboard.general.image else {
+            vm.reportUploadFailure("剪贴板里没有图片。")
+            return
+        }
+        attachmentsOpen = false
+        Task { await attachScreenshot(image) }
+    }
+
+    /// 截图走照片那条路（缩边、转 JPEG），文件名带上时间
+    private func attachScreenshot(_ image: UIImage) async {
+        guard let data = image.pngData() else { return }
+        let stamp = Date().formatted(.dateTime.month(.twoDigits).day(.twoDigits).hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
+            .replacingOccurrences(of: "/", with: "").replacingOccurrences(of: ":", with: "").replacingOccurrences(of: " ", with: "-")
+        await vm.addPhotoAttachment(data: data, fileName: "截图-\(stamp).png", mimeType: "image/png")
+    }
+
     private var attachmentTray: some View {
         VStack(alignment: .leading, spacing: theme.metric.gapM) {
             HStack(spacing: theme.metric.gapM) {
@@ -961,6 +1016,14 @@ struct ChatView: View {
 
                 attachmentButton(title: "文件", systemImage: "folder") {
                     importingFile = true
+                }
+
+                // 11-28：剪贴板里有图（刚截的屏）就多一个「粘贴截图」
+                if pasteboardHasImage {
+                    attachmentButton(title: "粘贴截图", systemImage: "doc.on.clipboard") {
+                        pasteImageFromClipboard()
+                    }
+                    .accessibilityIdentifier("attachment-paste-image")
                 }
 
                 // 120：在聊天里直接问柯要锁着的日记。放在「+」里：顶上她只要电话和三个点，
