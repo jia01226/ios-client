@@ -1155,49 +1155,69 @@ struct MedsPage: View {
         }
     }
 
+    /// 11-28 她：「早中晚睡前这些改成竖格子」——一排竖着的小格：上面几点，中间几颗（吃了是 ✓），下面「吃了 / 22:30 / 漏了？」
     private func todayList(_ slots: [MedSlot]) -> some View {
         let done = slots.filter(taken).count
+        let now = Calendar.current.component(.hour, from: .now) * 60 + Calendar.current.component(.minute, from: .now)
+        let missed = slots.filter { !taken($0) && $0.minutes + 60 < now }
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
-                Text("今天").font(KeFont.body(18, .semibold)).foregroundStyle(KeColor.ink)
+                Text("今天的药格").font(KeFont.body(18, .semibold)).foregroundStyle(KeColor.ink)
                 Spacer()
                 Text("\(done) / \(slots.count) 格吃了").font(KeFont.body(13)).foregroundStyle(KeColor.inkSoft)
             }
-            VStack(spacing: 0) {
-                ForEach(Array(slots.enumerated()), id: \.element.name) { i, slot in
+            HStack(spacing: 8) {
+                ForEach(slots, id: \.name) { slot in
                     let on = taken(slot)
+                    let late = !on && missed.contains { $0.name == slot.name }
                     Button {
                         // 点一下打勾，再点一下撤销
                         Task { await store.setDose(slot.keys[0], taken: !on); if on { for k in slot.keys.dropFirst() where store.doseTaken(k) { await store.setDose(k, taken: false) } } }
                     } label: {
-                        HStack(alignment: .top, spacing: 14) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(slot.name).font(KeFont.body(16, .semibold)).foregroundStyle(on ? KeColor.inkSoft : KeColor.ink)
-                                Text(slot.time).font(KeFont.body(12)).foregroundStyle(KeColor.inkSoft)
+                        VStack(spacing: 6) {
+                            Text(slot.name).font(KeFont.body(13, .semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                            if on {
+                                Image(systemName: "checkmark").font(.system(size: 22, weight: .semibold))
+                            } else {
+                                Text("\(slot.meds.count)").font(KeFont.number(28, .title))
                             }
-                            .frame(width: 56, alignment: .leading)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(on ? "吃了" : "\(slot.meds.count) 种药").font(KeFont.body(15, .semibold))
-                                    .foregroundStyle(on ? KeColor.accentText : KeColor.ink)
-                                Text(slot.meds.map(\.chip).joined(separator: " · ")).font(KeFont.body(13))
-                                    .foregroundStyle(KeColor.inkSoft).fixedSize(horizontal: false, vertical: true)
-                            }
-                            Spacer(minLength: 8)
-                            Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.system(size: 28, weight: .light))
-                                .foregroundStyle(on ? KeColor.accentText : KeColor.line)
+                            Text(on ? "吃了" : (late ? "漏了？" : slot.time)).font(KeFont.body(11))
                         }
-                        .padding(.vertical, 14).contentShape(Rectangle())
-                        .overlay(alignment: .bottom) { if i < slots.count - 1 { Rectangle().fill(KeColor.line).frame(height: 1) } }
+                        .foregroundStyle(on ? Color.white : (late ? KeColor.accentText : KeColor.ink))
+                        .frame(maxWidth: .infinity).frame(height: 104)
+                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(on ? KeColor.accentText : (late ? KeColor.accentSoft : Color.white)))
+                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(on ? Color.clear : (late ? KeColor.accent : KeColor.line),
+                                          style: StrokeStyle(lineWidth: 1.2, dash: late ? [4, 3] : [])))
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("\(slot.name)，\(slot.meds.map(\.chip).joined(separator: "、"))")
                     .accessibilityValue(on ? "吃了" : "还没吃")
                 }
             }
-            .padding(.horizontal, 16)
-            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.white))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(KeColor.line, lineWidth: 1))
-            Text("点一下就记成「吃了」，再点一下撤销").font(KeFont.body(12)).foregroundStyle(KeColor.inkSoft)
+            if !missed.isEmpty {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.circle").font(.system(size: 14))
+                    Text("\(missed.map(\.name).joined(separator: "、"))还没打勾，是漏吃了还是忘了点？").font(KeFont.body(13))
+                }
+                .foregroundStyle(KeColor.accentText)
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(KeColor.accentSoft))
+            }
+            // 每一格吃哪几颗，竖格子里放不下，在这里一行一格写清
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(slots, id: \.name) { slot in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(slot.name).font(KeFont.body(13, .semibold)).foregroundStyle(KeColor.ink).frame(width: 48, alignment: .leading)
+                        Text(slot.meds.map(\.chip).joined(separator: " · ")).font(KeFont.body(13)).foregroundStyle(KeColor.inkSoft)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .padding(.top, 4)
         }
     }
 
