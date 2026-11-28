@@ -56,7 +56,7 @@ struct TeaDayCell: View {
                 }
                 .frame(height: 16)
             }
-            .frame(maxWidth: .infinity, minHeight: 60, maxHeight: 60, alignment: .top)
+            .frame(maxWidth: .infinity, minHeight: 64, maxHeight: 64, alignment: .top)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

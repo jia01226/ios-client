@@ -786,3 +786,18 @@ enum KeFont {
         .custom("PinyonScript-Regular", size: size, relativeTo: style)
     }
 }
+
+/// 11-28 她给的「我们」页样子：班次 / 日程在日期下面是带淡底色的小标签，一类一个颜色（都很淡，跟藕粉一个调子）
+struct KeTagStyle {
+    let fill: Color
+    let text: Color
+    let edge: Color
+}
+enum KeTag {
+    static let morning = KeTagStyle(fill: Color(hex: 0xFBF5E6), text: Color(hex: 0x9A7F45), edge: Color(hex: 0xEFE2C2))   // 早班：奶黄
+    static let assist = KeTagStyle(fill: Color(hex: 0xEAF2F7), text: Color(hex: 0x5E7E93), edge: Color(hex: 0xEAF2F7))    // 副班：雾蓝
+    static let meeting = KeTagStyle(fill: Color(hex: 0xF2F0F0), text: Color(hex: 0x7B7378), edge: Color(hex: 0xF2F0F0))   // 开会：浅灰
+    static let doctor = KeTagStyle(fill: Color(hex: 0xF2EDF7), text: Color(hex: 0x7D6C9B), edge: Color(hex: 0xF2EDF7))    // 就医：淡紫
+    static let outing = KeTagStyle(fill: Color(hex: 0xFBEFE9), text: Color(hex: 0xA6735F), edge: Color(hex: 0xFBEFE9))    // 别的（秋游、聚餐）：杏色
+    static let star = Color(hex: 0xE6C35C)    // 纪念日 / 生日的小星
+}

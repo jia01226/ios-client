@@ -47,6 +47,8 @@ struct UsPondView: View {
     /// 11-17 她：「天数是滚轮滑动，改成往上滑」——这次往哪边滚（往上划 = 下一个，数字从下面滚上来）
     @State private var rollingUp = true
     @State private var editDay: PondDay?
+    /// 11-28 「接下来」时间线 / 卡片，她要比一比
+    @AppStorage("us.upcoming.style") private var upcomingStyle = 0
     /// 11-28 删掉某一次经期前先问一声
     @State private var deletingPeriod: RemotePeriod?
     /// 11-17 她：「点进去就弹窗出来」——日历下面那行一点，直接弹出这个日程
@@ -75,6 +77,8 @@ struct UsPondView: View {
     var body: some View {
         // 11-17 她：「日历占满空间了，不要再往下了，直接做里面的回滚」——整页不滚，
         // 天数和月历钉住，只有下面的日程在自己那一块里上下滑
+        // 11-28 她给的新样子（图例、彩色班次、接下来、本月概览）一屏放不下：整页一起往下滑
+        ScrollView {
         VStack(alignment: .leading, spacing: 0) {
             // 10-31 她：最上面不要标题。右上那枚月牙是 RootTabView 画的，页面从它下面起
             heroBlock.padding(.top, 0).simultaneousGesture(monthSwipe)
@@ -84,6 +88,7 @@ struct UsPondView: View {
                 .accessibilityHidden(true)
             // 1116：一屏放下——月历常驻展开，翻月的箭头并进标题那一行
             calendarHeader.padding(.top, 6)
+            if face == .shift { calendarLegend.padding(.top, 4).padding(.bottom, 8) }
             // 换一面就是一整张新的月历：旧的淡出，新的从下面轻轻浮上来
             // 11-28 她：不要最外面的框（卡片拿掉，月历直接铺在纸上）
             monthGrid
@@ -96,11 +101,12 @@ struct UsPondView: View {
                 .padding(.top, 2)
             // 11-28 她：「不想要那个即将到来」——小标题拿掉；
             // 她说的「区别」是颜色：今天的粉圆和下面的提醒卡别撞色（不要加线）——提醒卡换成淡紫丁香
-            Color.clear.frame(height: 24)
-            ScrollView {
+            Color.clear.frame(height: 20)
+            Group {
                 if face == .shift {
                     // 11-18 她：「中间 ----- 下面看医生 / 奶茶杯数 / 本月次数要一致的高度」——三面下面第一行都从同一个高度起
-                    upcomingSection.padding(.top, 2).padding(.bottom, 18)
+                    upcomingSection.padding(.top, 2)
+                    monthOverview.padding(.top, 28)
                 } else if face == .tea {
                     TeaPanel(store: bodyLog, month: month, day: teaDay,
                              onAdd: { editingCup = TeaCup(day: HomeReminderCoordinator.dayKey(teaDay)) },
@@ -114,19 +120,21 @@ struct UsPondView: View {
                         .padding(.top, 8).padding(.bottom, 18)
                 }
             }
-            .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(maxHeight: .infinity)
-            // 底下一截淡进纸色，滑到底的那行不是被硬切掉
-            .overlay(alignment: .bottom) {
-                LinearGradient(colors: [paper.opacity(0), paper], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 16)
-                    .allowsHitTesting(false)
-            }
         }
         .padding(.horizontal, 28)
         .padding(.top, 8)
-        .padding(.bottom, 4 + dockInset)
+        .padding(.bottom, 24 + dockInset)
+        }
+        .scrollIndicators(.hidden)
+        // 往上滑时字不要钻到时间、电量那一条底下：那一条盖一层纸色
+        .overlay(alignment: .top) {
+            GeometryReader { g in
+                let top = g.safeAreaInsets.top > 0 ? g.safeAreaInsets.top
+                    : ((UIApplication.shared.connectedScenes.first as? UIWindowScene)?.keyWindow?.safeAreaInsets.top ?? 0)
+                paper.frame(height: top).offset(y: g.safeAreaInsets.top > 0 ? -top : 0)
+            }
+            .allowsHitTesting(false)
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(paper.ignoresSafeArea())
         .foregroundStyle(Cool.ink)
@@ -363,7 +371,7 @@ struct UsPondView: View {
                     .frame(height: 34).accessibilityHidden(true)
             }
             ForEach(Array(vm.monthCells(for: month).enumerated()), id: \.offset) { _, date in
-                if let date { cell(date, anniversaries: annDays) } else { Color.clear.frame(height: 60) }
+                if let date { cell(date, anniversaries: annDays) } else { Color.clear.frame(height: 64) }
             }
         }
     }
@@ -385,16 +393,205 @@ struct UsPondView: View {
                 .sorted { $0.start < $1.start }
                 .prefix(6)
         )
-        return VStack(alignment: .leading, spacing: 0) {
-            // 11-16 她：「空白就空白」——没有日程就什么都不写
-            ForEach(upcoming) { event in upcomingRow(event) }
+        let guess = nextPeriodGuess
+        let count = upcoming.count + (guess == nil ? 0 : 1)
+        return VStack(alignment: .leading, spacing: 12) {
+            // 11-28 她给的样子：「接下来」+ 右边几件事；时间线和卡片两种她要比一比，先放个小开关
+            HStack(alignment: .firstTextBaseline) {
+                Text("接下来").font(KeFont.body(18, .semibold)).foregroundStyle(Cool.ink)
+                Text("\(count) 件事").font(KeFont.body(13)).foregroundStyle(Cool.secondary).padding(.leading, 6)
+                Spacer()
+                Picker("样子", selection: $upcomingStyle) {
+                    Text("时间线").tag(0)
+                    Text("卡片").tag(1)
+                }
+                .pickerStyle(.segmented).frame(width: 120)
+            }
+            if count == 0 {
+                Text("这几天没有要记着的事").font(KeFont.body(14)).foregroundStyle(Cool.secondary)
+            } else if upcomingStyle == 0 {
+                upcomingTimeline(upcoming, guess: guess)
+            } else {
+                VStack(spacing: 10) { ForEach(upcoming) { upcomingCard($0) } }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("us-upcoming")
     }
 
-    /// 11-17 她：「我们页有点太满了」——一行只写「11 月 20 日 · 周五 16:00」和「广脑 李启荣 · 江村二楼诊室11 · 序号13」，
-    /// 点这一行直接弹出这个日程，再看备注、要跟医生说的。
+    /// 「明天 · 周日 18:30」「3 天后 · 周二 14:00」
+    private static func whenLine(_ date: Date) -> String {
+        let c = Calendar.current
+        let days = c.dateComponents([.day], from: c.startOfDay(for: .now), to: c.startOfDay(for: date)).day ?? 0
+        let rel = days == 0 ? "今天" : days == 1 ? "明天" : days == 2 ? "后天" : "\(days) 天后"
+        let weekday = weekdayNames[(c.component(.weekday, from: date) + 5) % 7]
+        return "\(rel) · 周\(weekday) \(date.formatted(.dateTime.hour().minute()))"
+    }
+    /// 标题下面那行小字：看医生写诊室、序号；有提醒写「柯会提前…提醒」
+    private static func eventDetail(_ event: CalendarEvent) -> String {
+        if event.title == "看医生", !event.note.isEmpty {
+            let parts = event.note.components(separatedBy: "·").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            return parts.dropFirst().joined(separator: " · ")
+        }
+        if !event.note.isEmpty { return event.note }
+        guard let first = event.alerts.filter({ $0 >= 0 }).max() else { return "" }
+        let ahead = first == 0 ? "到点" : first % 1440 == 0 ? "提前 \(first / 1440) 天" : first % 60 == 0 ? "提前 \(first / 60) 小时" : "提前 \(first) 分钟"
+        return "柯会\(ahead)提醒"
+    }
+    private static func eventTitle(_ event: CalendarEvent) -> String {
+        if event.title == "看医生", !event.note.isEmpty {
+            return event.note.components(separatedBy: "·").first?.trimmingCharacters(in: .whitespaces) ?? event.title
+        }
+        return event.title
+    }
+
+    /// 时间线（她给的第 3 张）：竖线 + 小圆圈，第一行是「明天 · 周日 18:30」，第二行标题，第三行细节
+    private func upcomingTimeline(_ items: [CalendarEvent], guess: Date?) -> some View {
+        struct Row: Identifiable { let id: String; let date: Date; let when: String; let title: String; let detail: String; let tint: Color; let event: CalendarEvent? }
+        var rows = items.map { e in
+            Row(id: e.id, date: e.start, when: Self.whenLine(e.start), title: Self.eventTitle(e), detail: Self.eventDetail(e),
+                tint: e.title == "看医生" ? KeTag.doctor.text : Cool.pinkText, event: e)
+        }
+        if let guess {
+            let c = Calendar.current
+            rows.append(Row(id: "period-guess", date: guess,
+                            when: "约 \(c.component(.month, from: guess)) 月 \(c.component(.day, from: guess)) 日前后 · 按周期推测",
+                            title: "生理期可能开始", detail: "只有你们看得到", tint: Cool.pinkText, event: nil))
+        }
+        rows.sort { $0.date < $1.date }
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
+                HStack(alignment: .top, spacing: 14) {
+                    VStack(spacing: 0) {
+                        Circle().strokeBorder(row.tint, lineWidth: 2).frame(width: 16, height: 16).padding(.top, 2)
+                        if i < rows.count - 1 { Rectangle().fill(Cool.line).frame(width: 2).frame(maxHeight: .infinity) }
+                    }
+                    .frame(width: 16)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(row.when).font(KeFont.body(13, .semibold)).foregroundStyle(row.tint)
+                        Text(row.title).font(KeFont.body(17, .semibold)).foregroundStyle(Cool.ink)
+                        if !row.detail.isEmpty {
+                            Text(row.detail).font(KeFont.body(13)).foregroundStyle(Cool.secondary).lineLimit(2)
+                        }
+                    }
+                    .padding(.bottom, 20)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { if let e = row.event { openEvent = e } }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 4)
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color.white))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Cool.line, lineWidth: 1))
+    }
+
+    /// 卡片（她给的第 2 张）：白卡细边，左边粉色日期块，中间标题和小字，右边周几时间
+    private func upcomingCard(_ event: CalendarEvent) -> some View {
+        let c = Calendar.current
+        let weekday = Self.weekdayNames[(c.component(.weekday, from: event.start) + 5) % 7]
+        let detail = Self.eventDetail(event)
+        return HStack(spacing: 14) {
+            VStack(spacing: 0) {
+                Text("\(c.component(.month, from: event.start))月").font(KeFont.body(12, .medium))
+                Text("\(c.component(.day, from: event.start))").font(KeFont.body(22, .semibold)).monospacedDigit()
+            }
+            .foregroundStyle(Cool.pinkText)
+            .frame(width: 52, height: 52)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(KeColor.accent.opacity(0.18)))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(Self.eventTitle(event)).font(KeFont.body(16, .semibold)).foregroundStyle(Cool.ink).lineLimit(1)
+                if !detail.isEmpty { Text(detail).font(KeFont.body(13)).foregroundStyle(Cool.secondary).lineLimit(1) }
+            }
+            Spacer(minLength: 6)
+            Text("周\(weekday) \(event.start.formatted(.dateTime.hour().minute()))").font(KeFont.body(13)).foregroundStyle(Cool.ink.opacity(0.8))
+                .fixedSize()
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Cool.line, lineWidth: 1))
+        .contentShape(Rectangle())
+        .onTapGesture { openEvent = event }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+    }
+
+    /// 按以前几次的间隔推下一次大概哪天来（至少有两次记录；推出来在今天以后 45 天内才写）
+    private var nextPeriodGuess: Date? {
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
+        let starts = periods.records.compactMap { f.date(from: $0.start_date) }.sorted()
+        guard starts.count >= 2, let last = starts.last else { return nil }
+        let gaps = zip(starts, starts.dropFirst()).map { $1.timeIntervalSince($0) / 86_400 }.filter { $0 >= 18 && $0 <= 45 }
+        guard !gaps.isEmpty else { return nil }
+        let cycle = gaps.reduce(0, +) / Double(gaps.count)
+        let next = last.addingTimeInterval(cycle.rounded() * 86_400)
+        let days = next.timeIntervalSince(Calendar.current.startOfDay(for: .now)) / 86_400
+        return days > 0 && days <= 45 ? next : nil
+    }
+
+    /// 11 月概览（她给的第 2 张）：生理期几天、亲密几次、上班几天
+    private var monthOverview: some View {
+        let c = Calendar.current
+        let days = (c.range(of: .day, in: .month, for: month) ?? 1..<31).compactMap { c.date(byAdding: .day, value: $0 - 1, to: month) }
+        let periodDays = days.filter(isPeriod)
+        let love = days.reduce(0) { $0 + self.love.count(on: $1) }
+        let shifts = days.compactMap { d in vm.shift(on: d).map { vm.shiftDisplay($0, on: d) } }
+        let early = shifts.filter { $0.contains("早") }.count, assist = shifts.filter { $0.contains("副") }.count
+        let md: (Date) -> String = { "\(c.component(.month, from: $0))/\(c.component(.day, from: $0))" }
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("\(c.component(.month, from: month)) 月概览").font(KeFont.body(18, .semibold)).foregroundStyle(Cool.ink)
+                Spacer()
+                Text("只有你们看得到").font(KeFont.body(13)).foregroundStyle(Cool.secondary)
+            }
+            HStack(spacing: 0) {
+                overviewCell("生理期", "\(periodDays.count)", "天",
+                             periodDays.isEmpty ? "这个月没有" : "\(md(periodDays.first!)) – \(md(periodDays.last!))", tint: Cool.pinkText)
+                Rectangle().fill(Cool.line).frame(width: 1).padding(.vertical, 8)
+                overviewCell("亲密", "\(love)", "次", "本月", tint: Cool.heart)
+                Rectangle().fill(Cool.line).frame(width: 1).padding(.vertical, 8)
+                overviewCell("上班", "\(shifts.count)", "天", "早 \(early) · 副 \(assist)", tint: Cool.ink)
+            }
+            .padding(.vertical, 16)
+            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.white))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Cool.line, lineWidth: 1))
+        }
+    }
+    private func overviewCell(_ title: String, _ number: String, _ unit: String, _ foot: String, tint: Color) -> some View {
+        VStack(spacing: 6) {
+            Text(title).font(KeFont.body(13)).foregroundStyle(Cool.secondary)
+            HStack(alignment: .lastTextBaseline, spacing: 2) {
+                Text(number).font(KeFont.number(32, .title)).foregroundStyle(tint)
+                Text(unit).font(KeFont.body(13)).foregroundStyle(Cool.ink)
+            }
+            Text(foot).font(KeFont.body(13)).foregroundStyle(Cool.ink.opacity(0.8)).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// 图例（她给的第 1 张）
+    private var calendarLegend: some View {
+        let item: (AnyView, String) -> AnyView = { mark, text in
+            AnyView(HStack(spacing: 5) { mark; Text(text).font(KeFont.body(12)).foregroundStyle(Cool.secondary) })
+        }
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 14) {
+                item(AnyView(Capsule().fill(Cool.period).frame(width: 22, height: 11)), "生理期")
+                item(AnyView(Image(systemName: "heart.fill").font(.system(size: 10)).foregroundStyle(Cool.heart)), "亲密")
+                item(AnyView(Image(systemName: "sparkle").font(.system(size: 11)).foregroundStyle(KeTag.star)), "纪念日 / 生日")
+                item(AnyView(Circle().fill(Cool.mauve).frame(width: 5, height: 5)), "有安排")
+            }
+            HStack(spacing: 14) {
+                item(AnyView(Capsule().fill(KeTag.morning.fill).overlay(Capsule().strokeBorder(KeTag.morning.edge, lineWidth: 1)).frame(width: 22, height: 11)), "早班")
+                item(AnyView(Capsule().fill(KeTag.assist.fill).frame(width: 22, height: 11)), "副班")
+                item(AnyView(Capsule().fill(KeTag.doctor.fill).frame(width: 22, height: 11)), "就医")
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
     private func upcomingRow(_ event: CalendarEvent) -> some View {
         let c = Calendar.current
         let weekday = Self.weekdayNames[(c.component(.weekday, from: event.start) + 5) % 7]
@@ -497,46 +694,61 @@ struct UsPondView: View {
         let times = love.count(on: date)
         let dayEvents = events.events(on: date)
         // 1116：没排班的那天，格子下面写第一个日程的名字（像苹果月历那样）；有班照旧写班
-        let shift = vm.shift(on: date).map { vm.shiftDisplay($0, on: date) } ?? dayEvents.first.map(Self.cellLabel)
+        let shiftName = vm.shift(on: date).map { vm.shiftDisplay($0, on: date) }
+        let firstEvent = dayEvents.first
+        let label: String? = shiftName ?? firstEvent.map { ($0.title == "看医生" || $0.title == "就医") ? "就医" : Self.cellLabel($0) }
         // 字调到很大时，班次只写第一个字（白 / 夜 / 休），七格不挤爆
-        let shown = shift.map { typeSize >= .accessibility1 ? String($0.prefix(1)) : $0 }
+        let shown = label.map { typeSize >= .accessibility1 ? String($0.prefix(1)) : $0 }
+        // 11-28 她给的样子：班次 / 日程是带淡底色的小标签，一类一个颜色
+        let tag: KeTagStyle = {
+            if let n = shiftName {
+                return n.contains("早") ? KeTag.morning : n.contains("副") ? KeTag.assist : n.contains("会") ? KeTag.meeting : KeTag.outing
+            }
+            return label == "就医" ? KeTag.doctor : KeTag.outing
+        }()
         return Button {
             // 刚滑过月就不算点了这一天
             guard !swiping, Date() > tapQuietUntil else { return }
             editDay = PondDay(date: date)
         } label: {
-            VStack(spacing: 2) {
+            VStack(spacing: 4) {
                 Text("\(Calendar.current.component(.day, from: date))")
-                    .font(.system(size: 18, weight: isToday && !period ? .semibold : .regular)).monospacedDigit()
-                    .foregroundStyle(isToday && !period ? Cool.paper : (period ? Cool.pinkText : (isPast ? Cool.secondary.opacity(0.75) : Cool.number)))
+                    .font(.system(size: 18, weight: isToday ? .semibold : .regular)).monospacedDigit()
+                    .foregroundStyle(isToday ? Cool.pinkText : (period ? Cool.pinkText : (isPast ? Cool.secondary.opacity(0.75) : Cool.number)))
                     .lineLimit(1).minimumScaleFactor(0.7)
-                    .frame(width: 40, height: 40)
-                    // 11-17 她：「经期我想要方块的粉色阴影，比如 1-5 号可以连起来的那种」——粉色画在整格后面（见下面 periodBand），
-                    // 数字这里只留「今天」的圈；今天正好在经期，就描一圈细线
-                    // 11-28：今天是整张日历的锚——实心主色圆、纸色数字（以前的淡圈跟别的格子分不出来）
-                    .background(Circle().fill(isToday && !period ? Cool.pink : .clear))
-                    .overlay(Circle().stroke(isToday && period ? Cool.number.opacity(0.45) : .clear, lineWidth: 0.8))
-                    // 11-28 她：亲密还是小爱心挂右上（纪念日的☾跟着它）；有事的小圆点挂左上
+                    .frame(width: 38, height: 38)
+                    // 11-28 她给的样子：今天是淡粉圆底 + 粉色粗字（比实心圆温柔）；今天正好在经期，再描一圈
+                    .background(Circle().fill(isToday && !period ? KeColor.accent.opacity(0.26) : .clear))
+                    .overlay(Circle().stroke(isToday && period ? Cool.pinkText.opacity(0.5) : .clear, lineWidth: 1))
+                    // 亲密：大一点的爱心挂右上；纪念日 / 生日：金色小星挂左上
                     .overlay(alignment: .topTrailing) {
-                        if anniversary || times > 0 {
-                            HStack(spacing: 1) {
-                                if anniversary { Text("☾").font(.system(size: 9)) }
-                                if times > 0 { Image(systemName: "heart.fill").font(.system(size: 7)) }
-                            }
-                            .foregroundStyle(Cool.heart).offset(x: 6, y: -1)
+                        if times > 0 {
+                            Image(systemName: "heart.fill").font(.system(size: 11)).foregroundStyle(Cool.heart).offset(x: 7, y: -4)
                         }
                     }
                     .overlay(alignment: .topLeading) {
-                        if !dayEvents.isEmpty {
-                            Circle().fill(Cool.pink).frame(width: 5, height: 5).offset(x: -1, y: 2)
+                        if anniversary {
+                            Image(systemName: "sparkle").font(.system(size: 12)).foregroundStyle(KeTag.star).offset(x: -7, y: -4)
                         }
                     }
-                // 有班写班（淡）；没班、写的是日程名（看医生）就用主色，有事的日子一眼看得到
-                let isEventLabel = vm.shift(on: date) == nil && !dayEvents.isEmpty
-                Text(shown ?? " ").font(Cool.tiny()).tracking(0.5).lineLimit(1).minimumScaleFactor(0.7)
-                    .foregroundStyle(isEventLabel ? Cool.pinkText : Cool.secondary)
+                    // 有安排但下面写的是班：数字底下挂一个小点
+                    .overlay(alignment: .bottom) {
+                        if !dayEvents.isEmpty && shiftName != nil {
+                            Circle().fill(Cool.mauve).frame(width: 5, height: 5).offset(y: 4)
+                        }
+                    }
+                if let shown {
+                    Text(shown).font(KeFont.body(11, .medium)).lineLimit(1).minimumScaleFactor(0.7)
+                        .foregroundStyle(tag.text)
+                        .padding(.horizontal, 6).frame(height: 20)
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(tag.fill))
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(tag.edge, lineWidth: 1))
+                        .opacity(isPast ? 0.75 : 1)
+                } else {
+                    Color.clear.frame(height: 20)
+                }
             }
-            .frame(maxWidth: .infinity, minHeight: 60, maxHeight: 60, alignment: .top)   // 三面同一个高度，切换不跳
+            .frame(maxWidth: .infinity, minHeight: 64, maxHeight: 64, alignment: .top)   // 三面同一个高度，切换不跳
             .background(alignment: .top) { if period { periodBand(date) } }
             .contentShape(Rectangle())
         }
@@ -649,7 +861,7 @@ struct UsPondView: View {
                                       style: .continuous)
             .fill(Cool.period)
             .frame(height: 34)
-            .padding(.top, 3)
+            .padding(.top, 2)
             .padding(.leading, left ? 4 : 0)
             .padding(.trailing, right ? 4 : 0)
             .accessibilityHidden(true)
