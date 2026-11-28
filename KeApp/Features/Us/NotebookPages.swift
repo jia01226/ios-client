@@ -1068,30 +1068,14 @@ struct MedsPage: View {
         NotebookShell(title: "药盒", script: "Remèdes", paper: paper, onClose: onClose, notice: store.banner,
                       onRetry: store.canRetry ? { await store.retry() } : nil, onRefresh: { await store.retry() }) {
             if let m = store.snapshot?.meds {
-                NotebookSection(title: "今天", hint: Self.todayText()) {
-                    VStack(spacing: 0) {
-                        ForEach(m.order ?? Array(m.today.keys).sorted(), id: \.self) { when in
-                            // 136：点一下先打上勾，不等服务器；没记上再退回来、标题下说一句
-                            let taken = store.doseTaken(when)
-                            Button {
-                                Task { await store.setDose(when, taken: !taken) }
-                            } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: taken ? "checkmark.circle.fill" : "circle").font(.system(size: 22)).foregroundStyle(Ink.accent)
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text("\(when)的药").font(Ink.song(16))
-                                        Text(m.rx.filter { $0.when == when }.map(\.title).joined(separator: "、"))
-                                            .font(.system(size: 12)).foregroundStyle(Ink.secondary)
-                                    }
-                                    Spacer()
-                                    Text(taken ? "吃了" : "还没吃").font(.system(size: 12)).foregroundStyle(taken ? Ink.positive : Ink.secondary)
-                                }
-                                .padding(.vertical, 10).frame(minHeight: 44).contentShape(Rectangle())
-                                .overlay(alignment: .bottom) { Rectangle().fill(Ink.line.opacity(0.5)).frame(height: 0.5) }
-                            }.buttonStyle(.plain)
-                        }
-                        if m.rx.isEmpty { Text("药盒还是空的").font(Ink.song(14)).foregroundStyle(Ink.secondary).frame(maxWidth: .infinity).padding(.vertical, 18) }
-                    }
+                // 11-28 她选的样子：顶上一大块「下一次」+ 大按钮（迷糊的时候也不会点错），
+                // 下面按点排（早上、中午、下班、晚饭后、睡前），一格写清吃哪几颗，点一下打勾——不用她自己在脑子里拼
+                let slots = MedSlot.build(m.rx)
+                if slots.isEmpty {
+                    Text("药盒还是空的").font(Ink.song(14)).foregroundStyle(Ink.secondary).frame(maxWidth: .infinity).padding(.vertical, 18)
+                } else {
+                    nextCard(slots)
+                    todayList(slots)
                 }
                 NotebookSection(title: "现在在吃的", hint: "医生改了药，在这里改") {
                     VStack(spacing: 0) {
@@ -1125,6 +1109,98 @@ struct MedsPage: View {
                            onDelete: d.item.map { i in { await store.delete(i) } })
         }
     }
+    private func taken(_ slot: MedSlot) -> Bool { slot.keys.contains { store.doseTaken($0) } }
+
+    /// 下一格：还没吃的里面，时间最近的（过了点还没吃的排前面）
+    private func nextSlot(_ slots: [MedSlot]) -> MedSlot? {
+        let open = slots.filter { !taken($0) }
+        let now = Calendar.current.component(.hour, from: .now) * 60 + Calendar.current.component(.minute, from: .now)
+        return open.last { $0.minutes <= now + 30 } ?? open.first
+    }
+
+    @ViewBuilder private func nextCard(_ slots: [MedSlot]) -> some View {
+        if let slot = nextSlot(slots) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("下一次").font(KeFont.body(13)).foregroundStyle(KeColor.accentText)
+                    Spacer()
+                    Text(Self.todayText()).font(KeFont.body(13)).foregroundStyle(KeColor.accentText)
+                }
+                HStack(alignment: .lastTextBaseline, spacing: 8) {
+                    Text(slot.name).font(KeFont.title(30)).foregroundStyle(KeColor.ink)
+                    Text(slot.time).font(KeFont.body(15)).foregroundStyle(KeColor.ink.opacity(0.75))
+                }
+                Text("\(slot.meds.count) 种药").font(KeFont.body(14)).foregroundStyle(KeColor.ink.opacity(0.75))
+                FlowChips(items: slot.meds.map(\.chip))
+                Button {
+                    Task { for k in slot.keys.prefix(1) { await store.setDose(k, taken: true) } }
+                } label: {
+                    Label("这一格吃了", systemImage: "checkmark").font(KeFont.body(17, .semibold))
+                        .foregroundStyle(.white).frame(maxWidth: .infinity).frame(height: 52)
+                        .background(Capsule().fill(KeColor.accentText))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("meds-take-next")
+            }
+            .padding(20)
+            .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(KeColor.accent.opacity(0.32)))
+        } else {
+            HStack(spacing: 10) {
+                Image(systemName: "checkmark.circle.fill").font(.system(size: 26)).foregroundStyle(KeColor.accentText)
+                Text("今天的药都吃了").font(KeFont.title(20)).foregroundStyle(KeColor.ink)
+                Spacer()
+            }
+            .padding(20)
+            .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(KeColor.accentSoft))
+        }
+    }
+
+    private func todayList(_ slots: [MedSlot]) -> some View {
+        let done = slots.filter(taken).count
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("今天").font(KeFont.body(18, .semibold)).foregroundStyle(KeColor.ink)
+                Spacer()
+                Text("\(done) / \(slots.count) 格吃了").font(KeFont.body(13)).foregroundStyle(KeColor.inkSoft)
+            }
+            VStack(spacing: 0) {
+                ForEach(Array(slots.enumerated()), id: \.element.name) { i, slot in
+                    let on = taken(slot)
+                    Button {
+                        // 点一下打勾，再点一下撤销
+                        Task { await store.setDose(slot.keys[0], taken: !on); if on { for k in slot.keys.dropFirst() where store.doseTaken(k) { await store.setDose(k, taken: false) } } }
+                    } label: {
+                        HStack(alignment: .top, spacing: 14) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(slot.name).font(KeFont.body(16, .semibold)).foregroundStyle(on ? KeColor.inkSoft : KeColor.ink)
+                                Text(slot.time).font(KeFont.body(12)).foregroundStyle(KeColor.inkSoft)
+                            }
+                            .frame(width: 56, alignment: .leading)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(on ? "吃了" : "\(slot.meds.count) 种药").font(KeFont.body(15, .semibold))
+                                    .foregroundStyle(on ? KeColor.accentText : KeColor.ink)
+                                Text(slot.meds.map(\.chip).joined(separator: " · ")).font(KeFont.body(13))
+                                    .foregroundStyle(KeColor.inkSoft).fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: 8)
+                            Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.system(size: 28, weight: .light))
+                                .foregroundStyle(on ? KeColor.accentText : KeColor.line)
+                        }
+                        .padding(.vertical, 14).contentShape(Rectangle())
+                        .overlay(alignment: .bottom) { if i < slots.count - 1 { Rectangle().fill(KeColor.line).frame(height: 1) } }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityValue(on ? "吃了" : "还没吃")
+                }
+            }
+            .padding(.horizontal, 16)
+            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.white))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(KeColor.line, lineWidth: 1))
+            Text("点一下就记成「吃了」，再点一下撤销").font(KeFont.body(12)).foregroundStyle(KeColor.inkSoft)
+        }
+    }
+
     private func rxDraft(_ i: NotebookItem?) -> NotebookDraft {
         NotebookDraft(kind: "rx", item: i, heading: i == nil ? "加一种药" : "改这种药",
                       fields: [(.title, "药名"), (.dose, "剂量"), (.when, "什么时候吃（早 / 餐后 / 晚 / 睡前）")])
@@ -1236,5 +1312,94 @@ struct NotesPage: View {
             waited += 1
         }
         await notes.load()
+    }
+}
+
+
+// MARK: - 11-28 药盒按点排
+
+/// 一格：早上 / 中午 / 下班 / 晚上 / 晚饭后 / 睡前。药单里「什么时候吃」是柯写的各种说法（早+晚、早、中、晚各、下班、睡前…），这里拆进各格。
+struct MedSlot {
+    struct Med { let chip: String }
+    let name: String
+    let time: String
+    let minutes: Int
+    /// 打卡记在哪个名字下（第一个是现在写的；后面是以前柯记过的老说法，读的时候也认）
+    let keys: [String]
+    var meds: [Med]
+
+    private static let table: [(name: String, time: String, keys: [String])] = [
+        ("早上", "08:00", ["早上", "早", "早饭后"]),
+        ("中午", "12:30", ["中午", "中", "午饭后"]),
+        ("下班", "18:00", ["下班"]),
+        ("晚上", "19:00", ["晚上"]),
+        ("晚饭后", "19:30", ["晚饭后", "晚", "餐后"]),
+        ("睡前", "22:30", ["睡前"]),
+    ]
+
+    static func slots(for when: String) -> [String] {
+        let w = when.replacingOccurrences(of: " ", with: "")
+        var out: [String] = []
+        if w.contains("早") { out.append("早上") }
+        if w.contains("中") || w.contains("午") { out.append("中午") }
+        if w.contains("下班") { out.append("下班") }
+        if w.contains("晚上") { out.append("晚上") }
+        else if w.contains("晚") { out.append("晚饭后") }
+        else if w.contains("餐后") && out.isEmpty { out.append("晚饭后") }
+        if w.contains("睡") || out.isEmpty { out.append("睡前") }
+        return out
+    }
+
+    static func chip(_ item: NotebookItem) -> String {
+        let name = item.title.components(separatedBy: "（").first ?? item.title
+        let dose = (item.dose ?? "").split(separator: " ").first.map(String.init) ?? ""
+        let short = dose.range(of: #"^[0-9./]+(mg|g|μg|ug)$"#, options: .regularExpression) != nil ? " " + dose : ""
+        return name + short
+    }
+
+    static func build(_ rx: [NotebookItem]) -> [MedSlot] {
+        table.compactMap { row in
+            let meds = rx.filter { slots(for: $0.when ?? "").contains(row.name) }.map { Med(chip: chip($0)) }
+            guard !meds.isEmpty else { return nil }
+            let p = row.time.split(separator: ":").compactMap { Int($0) }
+            return MedSlot(name: row.name, time: row.time, minutes: p[0] * 60 + p[1], keys: row.keys, meds: meds)
+        }
+    }
+}
+
+/// 一排排小胶囊，放不下就换行
+struct FlowChips: View {
+    let items: [String]
+    var body: some View {
+        FlowLayout(spacing: 8) {
+            ForEach(items, id: \.self) { t in
+                Text(t).font(KeFont.body(14)).foregroundStyle(KeColor.ink)
+                    .padding(.horizontal, 12).frame(height: 32)
+                    .background(Capsule().fill(Color.white.opacity(0.7)))
+            }
+        }
+    }
+}
+
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 8
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let w = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0, widest: CGFloat = 0
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x > 0, x + s.width > w { y += row + spacing; x = 0; row = 0 }
+            x += s.width + spacing; row = max(row, s.height); widest = max(widest, x - spacing)
+        }
+        return CGSize(width: min(w, widest), height: y + row)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, row: CGFloat = 0
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x > bounds.minX, x + s.width > bounds.maxX { y += row + spacing; x = bounds.minX; row = 0 }
+            v.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(s))
+            x += s.width + spacing; row = max(row, s.height)
+        }
     }
 }
