@@ -1111,12 +1111,8 @@ struct MedsPage: View {
     }
     private func taken(_ slot: MedSlot) -> Bool { slot.keys.contains { store.doseTaken($0) } }
 
-    /// 下一格：还没吃的里面，时间最近的（过了点还没吃的排前面）
-    private func nextSlot(_ slots: [MedSlot]) -> MedSlot? {
-        let open = slots.filter { !taken($0) }
-        let now = Calendar.current.component(.hour, from: .now) * 60 + Calendar.current.component(.minute, from: .now)
-        return open.last { $0.minutes <= now + 30 } ?? open.first
-    }
+    /// 下一格：按早上→中午→晚饭后→睡前，第一格还没吃的（11-28 她：时间不固定，不按几点算）
+    private func nextSlot(_ slots: [MedSlot]) -> MedSlot? { slots.first { !taken($0) } }
 
     @ViewBuilder private func nextCard(_ slots: [MedSlot]) -> some View {
         if let slot = nextSlot(slots) {
@@ -1126,10 +1122,7 @@ struct MedsPage: View {
                     Spacer()
                     Text(Self.todayText()).font(KeFont.body(13)).foregroundStyle(KeColor.accentText)
                 }
-                HStack(alignment: .lastTextBaseline, spacing: 8) {
-                    Text(slot.name).font(KeFont.title(30)).foregroundStyle(KeColor.ink)
-                    Text(slot.time).font(KeFont.body(15)).foregroundStyle(KeColor.ink.opacity(0.75))
-                }
+                Text(slot.name).font(KeFont.title(30)).foregroundStyle(KeColor.ink)
                 Text("\(slot.meds.count) 种药").font(KeFont.body(14)).foregroundStyle(KeColor.ink.opacity(0.75))
                 FlowChips(items: slot.meds.map(\.chip))
                 Button {
@@ -1158,8 +1151,10 @@ struct MedsPage: View {
     /// 11-28 她：「早中晚睡前这些改成竖格子」——一排竖着的小格：上面几点，中间几颗（吃了是 ✓），下面「吃了 / 22:30 / 漏了？」
     private func todayList(_ slots: [MedSlot]) -> some View {
         let done = slots.filter(taken).count
-        let now = Calendar.current.component(.hour, from: .now) * 60 + Calendar.current.component(.minute, from: .now)
-        let missed = slots.filter { !taken($0) && $0.minutes + 60 < now }
+        // 11-28 她：早中晚睡前不定时间——不写几点，也不按几点猜「漏了」；
+        // 后面的格已经打勾、前面的还空着，才问一句
+        let lastTaken = slots.lastIndex(where: taken) ?? -1
+        let missed = slots.enumerated().filter { $0.offset < lastTaken && !taken($0.element) }.map(\.element)
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 Text("今天的药格").font(KeFont.body(18, .semibold)).foregroundStyle(KeColor.ink)
@@ -1181,7 +1176,7 @@ struct MedsPage: View {
                             } else {
                                 Text("\(slot.meds.count)").font(KeFont.number(28, .title))
                             }
-                            Text(on ? "吃了" : (late ? "漏了？" : slot.time)).font(KeFont.body(11))
+                            Text(on ? "吃了" : (late ? "漏了？" : "还没吃")).font(KeFont.body(11))
                         }
                         .foregroundStyle(on ? Color.white : (late ? KeColor.accentText : KeColor.ink))
                         .frame(maxWidth: .infinity).frame(height: 104)
