@@ -47,8 +47,6 @@ struct UsPondView: View {
     /// 11-17 她：「天数是滚轮滑动，改成往上滑」——这次往哪边滚（往上划 = 下一个，数字从下面滚上来）
     @State private var rollingUp = true
     @State private var editDay: PondDay?
-    /// 11-28 「接下来」时间线 / 卡片，她要比一比
-    @AppStorage("us.upcoming.style") private var upcomingStyle = 0
     /// 11-28 删掉某一次经期前先问一声
     @State private var deletingPeriod: RemotePeriod?
     /// 11-17 她：「点进去就弹窗出来」——日历下面那行一点，直接弹出这个日程
@@ -88,7 +86,7 @@ struct UsPondView: View {
                 .accessibilityHidden(true)
             // 1116：一屏放下——月历常驻展开，翻月的箭头并进标题那一行
             calendarHeader.padding(.top, 6)
-            if face == .shift { calendarLegend.padding(.top, 4).padding(.bottom, 8) }
+            // 11-28 她：图例不要
             // 换一面就是一整张新的月历：旧的淡出，新的从下面轻轻浮上来
             // 11-28 她：不要最外面的框（卡片拿掉，月历直接铺在纸上）
             monthGrid
@@ -394,24 +392,19 @@ struct UsPondView: View {
                 .prefix(6)
         )
         let guess = nextPeriodGuess
-        let count = upcoming.count + (guess == nil ? 0 : 1)
+        _ = guess
+        let count = upcoming.count
         return VStack(alignment: .leading, spacing: 12) {
             // 11-28 她给的样子：「接下来」+ 右边几件事；时间线和卡片两种她要比一比，先放个小开关
             HStack(alignment: .firstTextBaseline) {
                 Text("接下来").font(KeFont.body(18, .semibold)).foregroundStyle(Cool.ink)
                 Text("\(count) 件事").font(KeFont.body(13)).foregroundStyle(Cool.secondary).padding(.leading, 6)
                 Spacer()
-                Picker("样子", selection: $upcomingStyle) {
-                    Text("时间线").tag(0)
-                    Text("卡片").tag(1)
-                }
-                .pickerStyle(.segmented).frame(width: 120)
             }
             if count == 0 {
                 Text("这几天没有要记着的事").font(KeFont.body(14)).foregroundStyle(Cool.secondary)
-            } else if upcomingStyle == 0 {
-                upcomingTimeline(upcoming, guess: guess)
             } else {
+                // 11-28 她比完选了卡片
                 VStack(spacing: 10) { ForEach(upcoming) { upcomingCard($0) } }
             }
         }
