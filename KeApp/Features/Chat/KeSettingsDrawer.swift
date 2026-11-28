@@ -323,8 +323,10 @@ struct KeSettingsHome: View {
 
             KeSettingsGroup("模型") {
                 KeSettingsRow(title: "模型", value: modelName, id: "settings-row-model") { onPick(.model) }
+                // 11-28 她：额度也要一根小进度条，跟窗口用量那行一样，一眼知道还剩多少（条长 = 还剩的）
                 KeSettingsRow(title: "额度", value: quota?.compactRemainingText,
                               valueTint: quota?.isRunningLow == true ? Ink.negative : nil,
+                              progress: quotaFill,
                               id: "settings-row-quota") { onOpenTool(.usage) }
                 KeSettingsRow(title: "思考深度", value: store.settings?.effortLevel?.title,
                               last: true, id: "settings-row-effort") { onPick(.effort) }
@@ -425,6 +427,12 @@ struct KeSettingsHome: View {
 
     private var windowUsage: String? {
         store.window.map { "\(KeWindowFormat.wan($0.contextTokens)) / \(KeWindowFormat.wan($0.rotateAt))" }
+    }
+
+    private var quotaFill: Double? {
+        guard let quota else { return nil }
+        if quota.status == "cooldown" { return 0 }
+        return quota.tightestRemainingPercent.map { min(1, max(0, Double($0) / 100)) }
     }
 
     private var windowFill: Double? {
