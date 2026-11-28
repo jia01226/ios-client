@@ -412,6 +412,11 @@ struct UsPondView: View {
         .accessibilityIdentifier("us-upcoming")
     }
 
+    static func relativeDay(_ date: Date) -> String {
+        let c = Calendar.current
+        let days = c.dateComponents([.day], from: c.startOfDay(for: .now), to: c.startOfDay(for: date)).day ?? 0
+        return days == 0 ? "今天" : days == 1 ? "明天" : days == 2 ? "后天" : "\(days) 天后"
+    }
     /// 「明天 · 周日 18:30」「3 天后 · 周二 14:00」
     private static func whenLine(_ date: Date) -> String {
         let c = Calendar.current
@@ -498,8 +503,12 @@ struct UsPondView: View {
                 if !detail.isEmpty { Text(detail).font(KeFont.body(13)).foregroundStyle(Cool.secondary).lineLimit(1) }
             }
             Spacer(minLength: 6)
-            Text("周\(weekday) \(event.start.formatted(.dateTime.hour().minute()))").font(KeFont.body(13)).foregroundStyle(Cool.ink.opacity(0.8))
-                .fixedSize()
+            // 11-28 她：时间前面加「明天 · 周日」「后天 · 周一」「4 天后 · 周三」
+            VStack(alignment: .trailing, spacing: 3) {
+                Text(Self.relativeDay(event.start) + " · 周\(weekday)").font(KeFont.body(13, .semibold)).foregroundStyle(Cool.pinkText)
+                Text(event.start.formatted(.dateTime.hour().minute())).font(KeFont.body(13)).foregroundStyle(Cool.ink.opacity(0.8))
+            }
+            .fixedSize()
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white))
