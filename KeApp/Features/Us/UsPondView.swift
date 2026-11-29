@@ -79,7 +79,8 @@ struct UsPondView: View {
         ScrollView {
         VStack(alignment: .leading, spacing: 0) {
             // 10-31 她：最上面不要标题。右上那枚月牙是 RootTabView 画的，页面从它下面起
-            heroBlock.padding(.top, 0).simultaneousGesture(monthSwipe)
+            // 11-29：页首不再挂「左右划翻月」——整页往下滑时每一下都被它先接住判断一遍，滑着卡
+            heroBlock.padding(.top, 0)
             // 11-28 她给的样子：页首和日历之间一道通栏细线
             Rectangle().fill(Cool.line).frame(height: 1)
                 .padding(.top, 12)
@@ -99,7 +100,7 @@ struct UsPondView: View {
                 .padding(.top, 2)
             // 11-28 她：「不想要那个即将到来」——小标题拿掉；
             // 她说的「区别」是颜色：今天的粉圆和下面的提醒卡别撞色（不要加线）——提醒卡换成淡紫丁香
-            Color.clear.frame(height: 20)
+            Color.clear.frame(height: 28)
             Group {
                 if face == .shift {
                     // 11-18 她：「中间 ----- 下面看医生 / 奶茶杯数 / 本月次数要一致的高度」——三面下面第一行都从同一个高度起
@@ -361,15 +362,23 @@ struct UsPondView: View {
 
     private var monthGrid: some View {
         let annDays = anniversaryKeys(month)
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 0), count: 7)
-        return LazyVGrid(columns: columns, spacing: 0) {
-            ForEach(Self.weekdayNames, id: \.self) { name in
-                // 星期比以前清楚一档；周末两天用主色，一眼分得出来
-                Text(name).font(KeFont.body(12)).foregroundStyle(Cool.secondary)
-                    .frame(height: 34).accessibilityHidden(true)
+        // 11-29：只有六行，不用 LazyVGrid——懒加载会在滑的时候现搭格子，一卡一卡的
+        let cells = vm.monthCells(for: month)
+        let rows = stride(from: 0, to: cells.count, by: 7).map { Array(cells[$0..<min($0 + 7, cells.count)]) }
+        return VStack(spacing: 10) {
+            HStack(spacing: 0) {
+                ForEach(Self.weekdayNames, id: \.self) { name in
+                    Text(name).font(KeFont.body(12)).foregroundStyle(Cool.secondary)
+                        .frame(maxWidth: .infinity).frame(height: 30).accessibilityHidden(true)
+                }
             }
-            ForEach(Array(vm.monthCells(for: month).enumerated()), id: \.offset) { _, date in
-                if let date { cell(date, anniversaries: annDays) } else { Color.clear.frame(height: 64) }
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                HStack(spacing: 0) {
+                    ForEach(0..<7, id: \.self) { i in
+                        if i < row.count, let date = row[i] { cell(date, anniversaries: annDays) }
+                        else { Color.clear.frame(maxWidth: .infinity).frame(height: 68) }
+                    }
+                }
             }
         }
     }
@@ -740,17 +749,17 @@ struct UsPondView: View {
                         }
                     }
                 if let shown {
-                    Text(shown).font(KeFont.body(11, .medium)).lineLimit(1).minimumScaleFactor(0.7)
+                    Text(shown).font(KeFont.body(12, .medium)).lineLimit(1).minimumScaleFactor(0.7)
                         .foregroundStyle(tag.text)
-                        .padding(.horizontal, 6).frame(height: 20)
+                        .padding(.horizontal, 7).frame(height: 22)
                         .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(tag.fill))
                         .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(tag.edge, lineWidth: 1))
-                        .opacity(isPast ? 0.75 : 1)
+                        .opacity(isPast ? 0.6 : 1)
                 } else {
-                    Color.clear.frame(height: 20)
+                    Color.clear.frame(height: 22)
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 64, maxHeight: 64, alignment: .top)   // 三面同一个高度，切换不跳
+            .frame(maxWidth: .infinity, minHeight: 68, maxHeight: 68, alignment: .top)   // 三面同一个高度，切换不跳
             .background(alignment: .top) { if period { periodBand(date) } }
             .contentShape(Rectangle())
         }

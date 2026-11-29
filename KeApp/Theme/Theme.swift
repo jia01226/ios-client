@@ -794,10 +794,10 @@ struct KeTagStyle {
     let edge: Color
 }
 enum KeTag {
-    static let morning = KeTagStyle(fill: Color(hex: 0xFBF5E6), text: Color(hex: 0x9A7F45), edge: Color(hex: 0xEFE2C2))   // 早班：奶黄
-    static let assist = KeTagStyle(fill: Color(hex: 0xEAF2F7), text: Color(hex: 0x5E7E93), edge: Color(hex: 0xEAF2F7))    // 副班：雾蓝
-    static let meeting = KeTagStyle(fill: Color(hex: 0xF2F0F0), text: Color(hex: 0x7B7378), edge: Color(hex: 0xF2F0F0))   // 开会：浅灰
-    static let doctor = KeTagStyle(fill: Color(hex: 0xF2EDF7), text: Color(hex: 0x7D6C9B), edge: Color(hex: 0xF2EDF7))    // 就医：淡紫
-    static let outing = KeTagStyle(fill: Color(hex: 0xFBEFE9), text: Color(hex: 0xA6735F), edge: Color(hex: 0xFBEFE9))    // 别的（秋游、聚餐）：杏色
+    static let morning = KeTagStyle(fill: Color(hex: 0xFAF1DC), text: Color(hex: 0x86682C), edge: Color(hex: 0xFAF1DC))   // 早班：奶黄
+    static let assist = KeTagStyle(fill: Color(hex: 0xE3EDF5), text: Color(hex: 0x4A6A82), edge: Color(hex: 0xE3EDF5))    // 副班：雾蓝
+    static let meeting = KeTagStyle(fill: Color(hex: 0xEEEBEC), text: Color(hex: 0x645B60), edge: Color(hex: 0xEEEBEC))   // 开会：浅灰
+    static let doctor = KeTagStyle(fill: Color(hex: 0xEDE6F5), text: Color(hex: 0x654F8E), edge: Color(hex: 0xEDE6F5))    // 就医：淡紫
+    static let outing = KeTagStyle(fill: Color(hex: 0xF9E8E0), text: Color(hex: 0x95604B), edge: Color(hex: 0xF9E8E0))    // 别的（秋游、聚餐）：杏色
     static let star = Color(hex: 0xE6C35C)    // 纪念日 / 生日的小星
 }

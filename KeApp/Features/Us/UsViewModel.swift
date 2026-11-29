@@ -672,13 +672,12 @@ final class UsViewModel: ObservableObject {
     }
 
     func calendarDayAccessibilityLabel(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.dateFormat = "M月d日"
+        let c = calendar.dateComponents([.month, .day], from: date)
+        let day = "\(c.month ?? 0)月\(c.day ?? 0)日"
         if let kind = shift(on: date) {
-            return "\(formatter.string(from: date))，\(shiftDetail(kind, on: date))"
+            return "\(day)，\(shiftDetail(kind, on: date))"
         }
-        return "\(formatter.string(from: date))，未排班"
+        return "\(day)，未排班"
     }
 
     func calendarDayIdentifier(_ date: Date) -> String {
@@ -704,12 +703,9 @@ final class UsViewModel: ObservableObject {
         return formatter.string(from: item.dueAt)
     }
 
+    /// 11-29 她：「我们」往下滑卡——月历每格要算好几次这个，以前每次都新建一个 DateFormatter（很慢），改成直接拼
     private func dateKey(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.calendar = calendar
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = calendar.timeZone
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: date)
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
 }

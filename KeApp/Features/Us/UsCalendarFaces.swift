@@ -98,7 +98,7 @@ struct FaceDayCell: View {
                 Text(label).font(Cool.tiny()).tracking(0.5).lineLimit(1).minimumScaleFactor(0.7)
                     .foregroundStyle(Cool.secondary)
             }
-            .frame(maxWidth: .infinity, minHeight: 64, alignment: .top)
+            .frame(maxWidth: .infinity, minHeight: 68, alignment: .top)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
