@@ -26,10 +26,12 @@ struct MemoryFlower: Decodable, Identifiable, Equatable, Sendable {
     var isFromMenu: Bool { source == "menu" }
     /// 11-17：柯聊天时随手记的、还没在夜里拿原话对过账的（草稿）
     let draft: Bool
+    /// 11-29：这条是「她亲口说」「我看出来的」还是「我猜的」（以前记的没有，空着）
+    let certainty: String
 
     enum CodingKeys: String, CodingKey {
         case id, title, body, quotes, occurred_at, written_at, category, importance, valence
-        case last_recalled_at, recall_count, state, author, loved, group, changed, source, draft
+        case last_recalled_at, recall_count, state, author, loved, group, changed, source, draft, certainty
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -52,6 +54,7 @@ struct MemoryFlower: Decodable, Identifiable, Equatable, Sendable {
         changed = try c.decodeIfPresent(String.self, forKey: .changed)
         source = try c.decodeIfPresent(String.self, forKey: .source)
         draft = (try? c.decodeIfPresent(Bool.self, forKey: .draft)) ?? false
+        certainty = (try? c.decodeIfPresent(String.self, forKey: .certainty)) ?? ""
     }
     var isDrawable: Bool { ["bloom", "bud", "fallen"].contains(state) }
 }

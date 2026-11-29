@@ -899,6 +899,14 @@ struct MemoryNebulaView: View {
                     Text(Self.dateText(flower)).font(.system(size: 11)).foregroundStyle(Self.muted)
                     Spacer()
                     Text(flower.isFromMenu ? "从食单来的" : flower.author == "ke" ? "✦ 柯亲手记下" : "以前整理的").font(.system(size: 11)).foregroundStyle(Self.muted)
+                    // 11-29 她：分清哪些是她说的、柯猜的
+                    if !flower.certainty.isEmpty {
+                        Text(flower.certainty == "我猜的" ? "柯猜的" : flower.certainty == "我看出来的" ? "柯看出来的" : "你亲口说的")
+                            .font(.system(size: 11))
+                            .foregroundStyle(flower.certainty == "我猜的" ? Self.muted : Color(red: 0.94, green: 0.88, blue: 0.73))
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .overlay(Capsule().strokeBorder(Self.muted.opacity(0.5), lineWidth: 0.6))
+                    }
                 }
                 .padding(.top, 14)
                 Button { Task { await store.change(flower, action: "love") } } label: {
