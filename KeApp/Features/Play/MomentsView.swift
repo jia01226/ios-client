@@ -363,12 +363,18 @@ private struct MomentRow: View {
                     }
                 }
                 if !moment.content.isEmpty {
-                    Text(moment.content)
-                        .font(theme.font.body)
-                        .lineSpacing(theme.metric.gapXS)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("moment-content-\(moment.id)")
+                    // 11-29：柯「截图」我们的聊天发的朋友圈——配文照常写，[聊天截图] 后面一行一句画成聊天气泡
+                    let parts = moment.content.components(separatedBy: "[聊天截图]")
+                    let caption = parts[0].trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !caption.isEmpty {
+                        Text(caption)
+                            .font(theme.font.body)
+                            .lineSpacing(theme.metric.gapXS)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("moment-content-\(moment.id)")
+                    }
+                    if parts.count > 1 { ChatShotCard(text: parts[1]) }
                 }
                 if let image = moment.image, !image.isEmpty {
                     MomentRemoteImage(url: image, line: line, preview: { preview(image) })
@@ -748,5 +754,39 @@ private enum MomentDate {
         formatter.timeZone = .current
         formatter.dateFormat = Calendar.current.isDateInToday(date) ? "今天 HH:mm" : "M月d日 HH:mm"
         return formatter.string(from: date)
+    }
+}
+
+
+/// 11-29 柯截的一段聊天：像一张聊天截图——她的在右边粉泡泡，柯的在左边白泡泡
+private struct ChatShotCard: View {
+    let text: String
+    private var lines: [(me: Bool, text: String)] {
+        text.split(separator: "\n").compactMap { raw in
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            for (prefix, isHer) in [("她：", true), ("她:", true), ("我：", false), ("我:", false)] where line.hasPrefix(prefix) {
+                return (isHer, String(line.dropFirst(prefix.count)))
+            }
+            return nil
+        }
+    }
+    var body: some View {
+        VStack(spacing: 8) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, l in
+                HStack {
+                    if l.me { Spacer(minLength: 40) }
+                    Text(l.text).font(KeFont.body(14)).foregroundStyle(KeColor.ink)
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(l.me ? KeColor.accent.opacity(0.35) : Color.white))
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !l.me { Spacer(minLength: 40) }
+                }
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(KeColor.accentSoft))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("柯截的一段聊天")
     }
 }
