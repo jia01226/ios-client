@@ -97,6 +97,8 @@ struct MomentsView: View {
                             MomentRow(moment: moment, line: line, saving: store.saving,
                                       like: { Task { await store.like(moment) } },
                                       comment: { openTextSheet(.comment(moment)) },
+                                      // 11-29 她：「朋友圈没办法评论柯的评论」——点柯那条评论就回他（写在同一条动态下，柯会接着回）
+                                      replyToKe: { _ in openTextSheet(.comment(moment), prefill: "回复柯：") },
                                       edit: { openTextSheet(.editMoment(moment)) },
                                       delete: { deletion = .moment(moment) },
                                       editComment: { openTextSheet(.editComment($0)) },
@@ -259,7 +261,8 @@ struct MomentsView: View {
         }
     }
 
-    private func openTextSheet(_ item: MomentSheet) {
+    private func openTextSheet(_ item: MomentSheet, prefill: String? = nil) {
+        if let prefill, (drafts.textDrafts[item.id] ?? "").isEmpty { drafts.textDrafts[item.id] = prefill }
         if drafts.textDrafts[item.id] == nil {
             switch item {
             case .editMoment(let moment): drafts.textDrafts[item.id] = moment.content
@@ -330,6 +333,7 @@ private struct MomentRow: View {
     let saving: Bool
     let like: () -> Void
     let comment: () -> Void
+    let replyToKe: (RemoteMomentComment) -> Void
     let edit: () -> Void
     let delete: () -> Void
     let editComment: (RemoteMomentComment) -> Void
@@ -422,6 +426,16 @@ private struct MomentRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .textSelection(.enabled)
+                    if item.author != "user" {
+                        Button { replyToKe(item) } label: {
+                            Text("回复").font(theme.font.caption).foregroundStyle(WX.link)
+                                .frame(minWidth: theme.metric.touchTarget, minHeight: theme.metric.touchTarget)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(saving)
+                        .accessibilityLabel("回复柯的这条评论")
+                        .accessibilityIdentifier("moment-reply-ke-\(item.id)")
+                    }
                     if item.author == "user" {
                         Menu {
                             Button("编辑评论", systemImage: "pencil") { editComment(item) }
