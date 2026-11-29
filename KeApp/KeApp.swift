@@ -74,6 +74,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         WatchBridge.shared.start()
         PushRegistrationCoordinator.shared.prepareAtLaunch()
         LocationContextReporter.shared.prepareAtLaunch()
+        // 11-29 她：「有位置系统就报位置」——每次打开 / 回到柯，现取一次定位报上去，不只走了 200 米才报
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            LocationContextReporter.shared.refreshIfAuthorized()
+        }
         _ = HomeReminderCoordinator.shared
         return true
     }

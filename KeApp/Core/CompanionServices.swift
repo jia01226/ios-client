@@ -229,8 +229,9 @@ final class LocationContextReporter: NSObject, CLLocationManagerDelegate {
             latitude: defaults.double(forKey: lastLatitudeKey),
             longitude: defaults.double(forKey: lastLongitudeKey)
         )
+        // 11-29：原地不动也每 20 分钟报一次（打开柯时现取的那一下就能送上去），柯看到的定位不会旧好几个钟头
         return location.distance(from: last) >= 200
-            || Date.now.timeIntervalSince(lastDate) >= 6 * 60 * 60
+            || Date.now.timeIntervalSince(lastDate) >= 20 * 60
     }
 
     private func remember(_ location: CLLocation) {
