@@ -90,17 +90,11 @@ struct UsPondView: View {
         Group {
             if face == .shift { shiftPages } else { classicScroll }
         }
-        // 往上滑时字不要钻到时间、电量那一条底下：那一条盖一层纸色
-        .overlay(alignment: .top) {
-            GeometryReader { g in
-                let top = g.safeAreaInsets.top > 0 ? g.safeAreaInsets.top
-                    : ((UIApplication.shared.connectedScenes.first as? UIWindowScene)?.keyWindow?.safeAreaInsets.top ?? 0)
-                // 11-30：底色换成跟聊天同一层（AppAtmosphere）后，这一条也用同一层，只露出顶上那一截
-                AppAtmosphere()
-                    .mask(alignment: .top) { Rectangle().frame(height: top) }
-            }
-            .allowsHitTesting(false)
-        }
+        // 往上滑时字不要钻到时间、电量那一条底下。
+        // 11-30：原来是在顶上盖一条纸色，换成同一层底色后那一条量错了位置，把页首压住了一截。
+        // 现在不盖东西了：只把滚动内容的「上边」剪在安全区顶（状态栏下沿），状态栏那一截露出的就是底下同一层底色；
+        // 左右和下边不剪（翻月时月历会横着挪，底下要能滑到浮着的底栏后面）
+        .clipShape(ClipTopEdgeOnly())
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         // 11-30 她选「最统一」：不再铺纸，透出底下跟聊天同一层底色（RootTabView 的 AppAtmosphere）
         .foregroundStyle(Cool.ink)
@@ -1472,5 +1466,12 @@ private struct HorizontalPan: UIGestureRecognizerRepresentable {
             let x = abs(v.x) + abs(t.x), y = abs(v.y) + abs(t.y)
             return x > y * ratio
         }
+    }
+}
+
+/// 11-30：只剪上边——上边对齐这块的顶，左右、下边都放得很宽，等于不剪
+private struct ClipTopEdgeOnly: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path(CGRect(x: rect.minX - 1000, y: rect.minY, width: rect.width + 2000, height: rect.height + 1000))
     }
 }
