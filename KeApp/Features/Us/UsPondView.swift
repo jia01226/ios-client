@@ -65,6 +65,8 @@ struct UsPondView: View {
     @State private var overviewRevealed = false
     /// 提醒卡多于 4 张时，点「还有 N 件」才全部展开
     @State private var agendaExpanded = false
+    /// 翻页吸附记着「上一次停在哪」，下一次划就拿它判断往哪边翻（不靠速度的正负）
+    @State private var pageSnapMemory = UsPageSnapMemory()
 
     private var paper: Color { Cool.paper }
 
@@ -421,6 +423,8 @@ struct UsPondView: View {
                     upcomingSection
                     monthOverview
                 }
+                // 11-30 她：概览不要被撑满——这一组只按内容自己的高度，再整组在第二页里上下居中
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 28)
                 .padding(.vertical, 24)
                 .padding(.bottom, dockInset)
@@ -435,7 +439,9 @@ struct UsPondView: View {
             .scrollTargetLayout()
         }
         .scrollIndicators(.hidden)
-        .scrollTargetBehavior(UsPageSnap(split: pageHeight))
+        .scrollTargetBehavior(UsPageSnap(split: pageHeight, memory: pageSnapMemory))
+        // 从体重 / 出恭切回来是一张新的滚动区，从第一页开始
+        .onAppear { pageSnapMemory.settled = 0 }
         .scrollPosition(id: $usPage)
         .onChange(of: usPage) { _, page in pageChanged(page) }
     }
@@ -669,7 +675,8 @@ struct UsPondView: View {
                 Rectangle().fill(Cool.line).frame(width: 1).padding(.vertical, 8)
                 overviewCell("上班", shifts.count, "天", "早 \(early) · 副 \(assist)", tint: Cool.ink)
             }
-            // 11-30 她：外框不要，只留两条细竖线把三栏分开
+            // 11-30 她：外框不要，只留两条细竖线把三栏分开；竖线只跟字一样高
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.vertical, 8)
         }
     }
@@ -1367,16 +1374,34 @@ enum Cool {
 /// 11-30：排班那面的两页
 enum UsPage: Hashable { case calendar, agenda }
 
-/// 11-30：两页之间整页吸附——在第一页和第二页顶之间停下时，按划的方向（没方向就按近的）吸到 0 或第二页顶；
-/// 已经在第二页里面（展开全部后变长）就照常滚，不吸
+/// 11-30：上一次停在哪（第一页 0、第二页顶 split，展开后在第二页里面就是那里）。
+/// 用 class 是为了在吸附行为里改它而不触发页面重画。
+final class UsPageSnapMemory {
+    var settled: CGFloat = 0
+}
+
+/// 11-30：两页之间整页吸附。方向不看速度的正负（模拟器里快甩时方向判断是反的），
+/// 而是比「这一下自然会停在哪」和「上一次停在哪」：比上次靠下就翻到第二页，靠上就回第一页——快甩、慢划都一样。
+/// 已经在第二页（展开后变长）里继续往下滚，不吸，照常滚。
 private struct UsPageSnap: ScrollTargetBehavior {
     let split: CGFloat
+    let memory: UsPageSnapMemory
     func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
         guard split > 0 else { return }
         let y = target.rect.minY
-        guard y < split else { return }
-        let v = context.velocity.dy
-        let down = v > 0.05 ? true : (v < -0.05 ? false : y > split / 2)
-        target.rect.origin.y = down ? split : 0
+        let from = memory.settled
+        let maxY = max(0, context.contentSize.height - context.containerSize.height)
+        defer { memory.settled = min(max(target.rect.minY, 0), maxY) }
+        // 在第二页或更下面，这一下也停在第二页顶以下：展开后的长页照常滚
+        if from >= split - 2 && y >= split { return }
+        let delta = y - from
+        // 几乎没动（轻点、按住不放）就吸到近的那页
+        let down = abs(delta) > 4 ? delta > 0 : y > split / 2
+        if down {
+            // 从第一页往下：不管甩多远都只到第二页顶
+            target.rect.origin.y = split
+        } else if y < split {
+            target.rect.origin.y = 0
+        }
     }
 }
