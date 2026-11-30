@@ -56,8 +56,16 @@ struct UsPondView: View {
     @AppStorage("us.hero.anniversary") private var heroID = "together"
     /// 126：底栏浮在页面上，滚到最底时让出它那一截
     @Environment(\.floatingDockInset) private var dockInset
+    /// 11-30：「我们」一打开，页首 + 月历正好占满一屏（底栏以上）；滚动区有多高
+    @State private var viewportHeight: CGFloat = 0
+    /// 11-30：概览滑进屏幕才把数字从 0 滚到真实的数，只滚一次
+    @State private var overviewRevealed = false
 
     private var paper: Color { Cool.paper }
+    /// 第一屏能给页首 + 月历的高度：滚动区高度 − 顶上 8 − 浮着的底栏
+    private var firstScreenHeight: CGFloat? {
+        viewportHeight > 0 ? max(0, viewportHeight - 8 - dockInset) : nil
+    }
 
     init(line: ChatLine) {
         self.line = line
@@ -79,6 +87,8 @@ struct UsPondView: View {
         VStack(alignment: .leading, spacing: 0) {
             // 10-31 她：最上面不要标题。右上那枚月牙是 RootTabView 画的，页面从它下面起
             // 11-29：页首不再挂「左右划翻月」——整页往下滑时每一下都被它先接住判断一遍，滑着卡
+            // 11-30：页首 + 月历这一块撑满第一屏（底栏以上），「接下来」的卡片要往下滑才看得到
+            VStack(alignment: .leading, spacing: 0) {
             heroBlock.padding(.top, 0)
             // 11-30 她：页首下面那道细线去掉，月历往上挪
             // 1116：一屏放下——月历常驻展开，翻月的箭头并进标题那一行
@@ -94,6 +104,9 @@ struct UsPondView: View {
                                                                   removal: .opacity))
                 .padding(.horizontal, -4)
                 .padding(.top, 2)
+            }
+            // 体重 / 出恭两面下面紧跟着记一笔的面板，不撑满，免得要往下找
+            .frame(minHeight: face == .shift ? firstScreenHeight : nil, alignment: .top)
             // 11-28 她：「不想要那个即将到来」——小标题拿掉；
             // 她说的「区别」是颜色：今天的粉圆和下面的提醒卡别撞色（不要加线）——提醒卡换成淡紫丁香
             Color.clear.frame(height: 28)
@@ -118,6 +131,7 @@ struct UsPondView: View {
         .padding(.bottom, 24 + dockInset)
         }
         .scrollIndicators(.hidden)
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { viewportHeight = $0 }
         // 往上滑时字不要钻到时间、电量那一条底下：那一条盖一层纸色
         .overlay(alignment: .top) {
             GeometryReader { g in
@@ -393,17 +407,30 @@ struct UsPondView: View {
         _ = guess
         let count = upcoming.count
         return VStack(alignment: .leading, spacing: 12) {
-            // 11-28 她给的样子：「接下来」+ 右边几件事；时间线和卡片两种她要比一比，先放个小开关
-            HStack(alignment: .firstTextBaseline) {
-                Text("接下来").font(KeFont.body(18, .semibold)).foregroundStyle(Cool.ink)
-                Text("\(count) 件事").font(KeFont.body(13)).foregroundStyle(Cool.secondary).padding(.leading, 6)
-                Spacer()
-            }
+            // 11-30 她：「接下来 · N 件事」这行字不要，换成居中一个藕粉小点当分隔
+            Circle().fill(KeColor.accent).frame(width: 5, height: 5)
+                .frame(maxWidth: .infinity)
+                .padding(.bottom, 12)
+                .accessibilityElement()
+                .accessibilityLabel("接下来 \(count) 件事")
+                .accessibilityAddTraits(.isHeader)
             if count == 0 {
                 Text("这几天没有要记着的事").font(KeFont.body(14)).foregroundStyle(Cool.secondary)
             } else {
                 // 11-28 她比完选了卡片
-                VStack(spacing: 10) { ForEach(upcoming) { upcomingCard($0) } }
+                let still = reduceMotion
+                VStack(spacing: 10) {
+                    ForEach(upcoming) { event in
+                        upcomingCard(event)
+                            // 11-30：滑到哪张，哪张从下面轻轻浮上来（只在从底下进屏时做；减弱动态效果时不做）
+                            .scrollTransition(.animated(.easeOut(duration: 0.7))) { [still] content, phase in
+                                let rising = phase.value > 0 && !still
+                                return content
+                                    .opacity(rising ? 0 : 1)
+                                    .offset(y: rising ? 24 : 0)
+                            }
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -552,22 +579,36 @@ struct UsPondView: View {
                 Text("只有你们看得到").font(KeFont.body(13)).foregroundStyle(Cool.secondary)
             }
             HStack(spacing: 0) {
-                overviewCell("生理期", "\(periodDays.count)", "天",
+                overviewCell("生理期", periodDays.count, "天",
                              periodDays.isEmpty ? "这个月没有" : "\(md(periodDays.first!)) – \(md(periodDays.last!))", tint: Cool.pinkText)
                 Rectangle().fill(Cool.line).frame(width: 1).padding(.vertical, 8)
-                overviewCell("亲密", "\(love)", "次", "本月", tint: Cool.heart)
+                overviewCell("亲密", love, "次", "本月", tint: Cool.heart)
                 Rectangle().fill(Cool.line).frame(width: 1).padding(.vertical, 8)
-                overviewCell("上班", "\(shifts.count)", "天", "早 \(early) · 副 \(assist)", tint: Cool.ink)
+                overviewCell("上班", shifts.count, "天", "早 \(early) · 副 \(assist)", tint: Cool.ink)
             }
+            // 11-30：真的滑到概览才滚数字（iOS 18 看它进没进屏幕；iOS 17 退回出现时）
+            .modifier(FirstVisible(action: revealOverview))
             // 11-30 她：外框不要，只留两条细竖线把三栏分开
             .padding(.vertical, 8)
         }
     }
-    private func overviewCell(_ title: String, _ number: String, _ unit: String, _ foot: String, tint: Color) -> some View {
-        VStack(spacing: 6) {
+    private func revealOverview() {
+        guard !overviewRevealed else { return }
+        if reduceMotion {
+            overviewRevealed = true
+        } else {
+            withAnimation(.easeOut(duration: 1.2)) { overviewRevealed = true }
+        }
+    }
+    private func overviewCell(_ title: String, _ number: Int, _ unit: String, _ foot: String, tint: Color) -> some View {
+        // 还没滑到时写 0，滑到了滚到真实的数；减弱动态效果时直接写真实的数
+        let shown = overviewRevealed || reduceMotion ? number : 0
+        return VStack(spacing: 6) {
             Text(title).font(KeFont.body(13)).foregroundStyle(Cool.secondary)
             HStack(alignment: .lastTextBaseline, spacing: 2) {
-                Text(number).font(KeFont.number(32, .title)).foregroundStyle(tint)
+                Text("\(shown)").font(KeFont.number(32, .title)).foregroundStyle(tint)
+                    .contentTransition(.numericText(value: Double(shown)))
+                    .accessibilityLabel("\(number)")
                 Text(unit).font(KeFont.body(13)).foregroundStyle(Cool.ink)
             }
             Text(foot).font(KeFont.body(13)).foregroundStyle(Cool.ink.opacity(0.8)).lineLimit(1).minimumScaleFactor(0.8)
@@ -1247,5 +1288,19 @@ enum Cool {
         // 有一样没接上就不算拉过，回前台还会再拉
         let ok = periods.error == nil && !book.loadFailed && vm.reminderLoadError == nil
         lastLoad = ok ? .now : nil
+    }
+}
+
+/// 11-30：第一次真的出现在屏幕上时做一件事。iOS 18 用滚动可见性（露出一半才算），iOS 17 退回 onAppear。
+private struct FirstVisible: ViewModifier {
+    let action: () -> Void
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onScrollVisibilityChange(threshold: 0.5) { visible in
+                if visible { action() }
+            }
+        } else {
+            content.onAppear(perform: action)
+        }
     }
 }
