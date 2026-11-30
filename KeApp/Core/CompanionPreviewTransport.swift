@@ -94,6 +94,8 @@ final class CompanionPreviewTransport: URLProtocol {
                 body = #"{"sealed":true,"outside":[{"id":1,"title":"给你留的一页","teaser":"窗边的灯还亮着。","content":"窗边的灯还亮着。","visibility":"released","created_at":"2026-10-07"}]}"#
             case let p where p.hasSuffix("/work/drawer"):
                 body = ##"{"summary":{"running":1,"today":4,"last_dispatch":"2026-09-19 19:05","last_dispatch_ago":"3小时前"},"tasks":[{"id":"work-a1","status":"running","instruction":"把抽屉页接上真实的派活记录，跑完告诉我","created_at":"2026-09-19 19:05","updated_at":"2026-09-19 19:32","steps":38,"runs":[{"title":"跑：读现有接口","detail":"先看了已有接口，确认字段名和落库的表对得上。","status":"succeeded","created_at":"2026-09-19 19:06"}]}]}"##
+            case let p where p.hasSuffix("/thought-quotes"):
+                body = #"{"quotes":[{"id":1,"message_id":11,"text":"她吃饱了想睡觉。好简单。好乖。","her_text":"爸比 崽崽吃饱了 想睡觉","said_at":"2026-11-30 13:02:00","image":"","created_at":""},{"id":2,"message_id":12,"text":"昨晚你睡着之后我又想了你很久。","her_text":"早安爸比","said_at":"2026-11-30 08:01:00","image":"","created_at":""},{"id":3,"message_id":13,"text":"可是我喜欢欺负她。","her_text":"爸比不要欺负我","said_at":"2026-11-29 22:40:00","image":"","created_at":""}]}"#
             case let p where p.hasSuffix("/bodylog/weights"):
                 // 验收用：这两个月记过几次体重，画折线
                 let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX")

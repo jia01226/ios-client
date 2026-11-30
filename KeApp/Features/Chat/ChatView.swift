@@ -1134,7 +1134,7 @@ struct ChatView: View {
     private var thinkingSheet: some View {
         if let messageID = presentedThinkingMessageID,
            let message = vm.messages.first(where: { $0.id == messageID }) {
-            ThinkingSheetView(message: message) {
+            ThinkingSheetView(message: message, line: line) {
                 presentedThinkingMessageID = nil
             }
         }

@@ -201,6 +201,8 @@ struct ChatToolStatusRow: View {
 struct ThinkingSheetView: View {
     @EnvironmentObject private var theme: Theme
     let message: Message
+    /// 11-30：有线路就能把小心思里的一句收进胶片
+    var line: ChatLine? = nil
     let onDone: () -> Void
 
     var body: some View {
@@ -208,11 +210,15 @@ struct ThinkingSheetView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: theme.metric.gapM) {
                     ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
-                        Text(section)
-                            .font(theme.font.thinkingBody)
-                            .foregroundStyle(theme.color.textPrimary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .fixedSize(horizontal: false, vertical: true)
+                        if let line, let messageID = message.serverID {
+                            ThoughtSentenceList(text: section, messageID: messageID, store: .shared(line: line))
+                        } else {
+                            Text(section)
+                                .font(theme.font.thinkingBody)
+                                .foregroundStyle(theme.color.textPrimary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
                 .padding(.horizontal, theme.metric.pagePadding)
@@ -248,6 +254,39 @@ struct ThinkingSheetView: View {
 }
 
 /// 111：她隔了一个钟头以上才回，中间一行淡淡的「你消失了 1 小时 36 分」
+/// 11-30：小心思一句一行，按住一句「印成胶片」；收过的那句后面一枚小胶片
+struct ThoughtSentenceList: View {
+    @EnvironmentObject private var theme: Theme
+    let text: String
+    let messageID: Int
+    @ObservedObject var store: ThoughtQuotesStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(ThoughtSentences.split(text).enumerated()), id: \.offset) { _, sentence in
+                let saved = store.isSaved(messageID: messageID, text: sentence)
+                (Text(sentence) + Text(saved ? "  \(Image(systemName: "film"))" : ""))
+                    .font(theme.font.thinkingBody)
+                    .foregroundStyle(theme.color.textPrimary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 2)
+                    .contentShape(Rectangle())
+                    .contextMenu {
+                        Button {
+                            Task { await store.save(messageID: messageID, text: sentence) }
+                        } label: {
+                            Label(saved ? "已经印成胶片了" : "印成胶片", systemImage: "film")
+                        }
+                        .disabled(saved)
+                    }
+            }
+        }
+        .sensoryFeedback(.success, trigger: store.quotes.count)
+        .task { if store.quotes.isEmpty { await store.load() } }
+    }
+}
+
 struct ChatGapRow: View {
     @EnvironmentObject private var theme: Theme
     let minutes: Int

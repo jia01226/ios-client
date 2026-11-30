@@ -1943,3 +1943,34 @@ struct FavoriteAutoStatus: Decodable, Sendable {
     let titles: [String]?
 }
 
+// 11-30 小心思里的一句（胶片卡）
+extension APIClient {
+    func thoughtQuotes() async throws -> [ThoughtQuote] {
+        let (data, _) = try await perform(try makeRequest(path: "/api/memory/thought-quotes"))
+        do { return try JSONDecoder().decode(ThoughtQuotePage.self, from: data).quotes }
+        catch { throw APIError.decoding(error) }
+    }
+
+    func saveThoughtQuote(messageID: Int, text: String) async throws -> ThoughtQuote {
+        var request = try makeRequest(path: "/api/memory/thought-quotes", method: "POST")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["message_id": messageID, "text": text])
+        let (data, _) = try await perform(request)
+        do { return try JSONDecoder().decode(ThoughtQuote.self, from: data) }
+        catch { throw APIError.decoding(error) }
+    }
+
+    func setThoughtQuoteImage(id: Int, image: String) async throws -> ThoughtQuote {
+        var request = try makeRequest(path: "/api/memory/thought-quotes/\(id)/image", method: "POST")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["image": image])
+        let (data, _) = try await perform(request)
+        do { return try JSONDecoder().decode(ThoughtQuote.self, from: data) }
+        catch { throw APIError.decoding(error) }
+    }
+
+    func removeThoughtQuote(id: Int) async throws {
+        _ = try await perform(try makeRequest(path: "/api/memory/thought-quotes/\(id)", method: "DELETE"))
+    }
+}
+

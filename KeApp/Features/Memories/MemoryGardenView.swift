@@ -18,7 +18,8 @@ struct MemoryTabView: View {
                 if page == 0 { MemoryGardenView(store: garden, page: $page, onClose: onClose) }
                 else {
                     MemoryPageHeader(page: $page)
-                    AppQuotesView(line: line, onOpen: onOpenQuote)
+                    if page == 2 { FilmQuotesView(line: line) }
+                    else { AppQuotesView(line: line, onOpen: onOpenQuote) }
                 }
             }.background(theme.pageBackground).foregroundStyle(theme.pageColor.textPrimary)
                 .toolbar(.hidden, for: .navigationBar)
@@ -37,6 +38,7 @@ private struct MemoryPageHeader: View {
             Picker("记忆", selection: $page) {
                 Text("星河").tag(0)
                 Text("语录").tag(1)
+                Text("胶片").tag(2)
             }.pickerStyle(.segmented).accessibilityIdentifier("memory-pages")
         }.padding(.horizontal, 26).padding(.top, 6).padding(.bottom, 5)
     }
