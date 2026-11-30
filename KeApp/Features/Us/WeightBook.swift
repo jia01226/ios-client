@@ -2,7 +2,14 @@ import Charts
 import SwiftUI
 
 // 11-30 她：「我的聊天记录查找，我体重找不到」「奶茶那个功能不要了，那个 tab 做体重，然后折线」。
-// 日历那面每天写当天的斤数；下面一个大数字、一条折线、一个记一笔的按钮。柯也看得到、也能替她记。
+// 同天她发来样子：「上面还是日历你这样的，下面就是我发给你的图」「日历还是保留多少斤，我的体重是公斤，你自动帮我换算成斤」。
+// 所以：她输公斤，存成斤（柯那边一直按斤记）；日历和大数字写斤，公斤在旁边小字。下面一张卡：这个月的折线、最低最高记了几天，
+// 再一个记体重的大按钮、最近几笔。柯也看得到、也能替她记。
+
+extension WeightEntry {
+    var kg: Double { jin / 2 }
+    var kgText: String { kg.formatted(.number.precision(.fractionLength(0...1))) }
+}
 
 /// 体重那面的一格：数字，记过的那天垫藕粉浅底，底下写斤数
 struct WeightDayCell: View {
@@ -22,7 +29,7 @@ struct WeightDayCell: View {
                     .frame(width: 32, height: 32)
                     .background(Circle().fill(isToday ? KeColor.accent : entry != nil ? KeColor.accentSoft : .clear))
                     .overlay(Circle().stroke(selected && !isToday ? KeColor.accent : .clear, lineWidth: 1))
-                Text(entry?.jinText ?? " ")
+                Text(entry.map { $0.jinText + "斤" } ?? " ")
                     .font(KeFont.body(12, .medium)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
                     .foregroundStyle(KeColor.accentText)
                     .padding(.top, 4)
@@ -37,37 +44,29 @@ struct WeightDayCell: View {
     }
 }
 
-/// 日历下面：最近一次多少斤、折线、记一笔
+/// 日历下面：这个月的体重卡、记一笔的按钮、最近几笔
 struct WeightPanel: View {
     @ObservedObject var store: BodyLogStore
-    let day: Date
+    /// 日历翻到的那个月
+    let month: Date
+    /// 日历上点中的那天；点曲线上的点也换到那天
+    @Binding var day: Date
     let onEdit: (WeightEntry) -> Void
-    @State private var range: WeightRange = .month
+    @State private var picked: Date?
 
-    enum WeightRange: String, CaseIterable, Identifiable {
-        case month = "一个月", quarter = "三个月", all = "全部"
-        var id: String { rawValue }
-        var days: Int? { self == .month ? 31 : self == .quarter ? 92 : nil }
-    }
+    private struct Point: Identifiable { let entry: WeightEntry; let date: Date; var id: String { entry.day } }
 
-    private struct Point: Identifiable { let id: String; let date: Date; let jin: Double }
-
-    private var points: [Point] {
-        let all = store.weights.compactMap { w in Self.date(w.day).map { Point(id: w.id, date: $0, jin: w.jin) } }
-        guard let days = range.days,
-              let edge = Calendar.current.date(byAdding: .day, value: -days, to: Calendar.current.startOfDay(for: .now))
-        else { return all }
-        return all.filter { $0.date >= edge }
+    private var monthPoints: [Point] {
+        let key = String(HomeReminderCoordinator.dayKey(month).prefix(7))
+        return store.weights.filter { $0.day.hasPrefix(key) }
+            .compactMap { w in Self.date(w.day).map { Point(entry: w, date: $0) } }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
-            if let last = store.weights.last {
-                headline(last)
-                rangePicker
-                chart
-            }
+            card
             recordButton
+            if !store.weights.isEmpty { recent }
             if let error = store.weightError {
                 Text(error).font(KeFont.body(12)).foregroundStyle(KeColor.inkSoft)
             }
@@ -76,112 +75,203 @@ struct WeightPanel: View {
         .task { await store.loadWeights() }
     }
 
-    private func headline(_ last: WeightEntry) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(last.jinText).font(KeFont.number(56)).monospacedDigit().foregroundStyle(KeColor.ink)
-            Text("斤").font(KeFont.body(16)).foregroundStyle(KeColor.inkSoft)
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 4) {
-                if let change = change(from: last) {
-                    Text(change).font(KeFont.body(14, .medium)).foregroundStyle(KeColor.accentText)
+    // MARK: 卡片
+
+    private var card: some View {
+        let pts = monthPoints
+        let shown = pts.last(where: { Calendar.current.isDate($0.date, inSameDayAs: day) })?.entry
+            ?? pts.last?.entry ?? store.weights.last
+        return VStack(alignment: .leading, spacing: 20) {
+            if let shown {
+                headline(shown, points: pts)
+            } else {
+                Text("还没记过体重").font(KeFont.title(18)).foregroundStyle(KeColor.ink)
+            }
+            if !pts.isEmpty {
+                chart(pts)
+                stats(pts)
+            }
+        }
+        .padding(20)
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(KeColor.paper))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(KeColor.line, lineWidth: 1))
+    }
+
+    private func headline(_ entry: WeightEntry, points: [Point]) -> some View {
+        let isToday = entry.day == HomeReminderCoordinator.dayKey(.now)
+        return HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text((isToday ? "今天 · " : "") + Self.dayText(entry.day))
+                    .font(KeFont.body(14)).foregroundStyle(KeColor.inkSoft)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(entry.jinText).font(KeFont.number(56)).monospacedDigit().foregroundStyle(KeColor.ink)
+                    Text("斤").font(KeFont.body(16)).foregroundStyle(KeColor.inkSoft)
+                    Text("\(entry.kgText) kg").font(KeFont.body(14)).monospacedDigit().foregroundStyle(KeColor.inkSoft)
+                        .padding(.leading, 4)
                 }
-                Text(Self.dayText(last.day)).font(KeFont.body(12)).foregroundStyle(KeColor.inkSoft)
+            }
+            Spacer(minLength: 8)
+            // 跟这个月第一笔比（只报数，不评好坏）
+            if let first = points.first?.entry, first.day != entry.day, entry.day.hasPrefix(String(first.day.prefix(7))) {
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text("比月初").font(KeFont.body(14)).foregroundStyle(KeColor.inkSoft)
+                    Text(Self.diffText(entry.jin - first.jin) + " 斤")
+                        .font(KeFont.body(18, .semibold)).monospacedDigit().foregroundStyle(KeColor.ink)
+                }
+                .padding(.top, 4)
             }
         }
         .accessibilityElement(children: .combine)
     }
 
-    /// 跟一周前（没有就跟上一次）比：只报数，不评好坏
-    private func change(from last: WeightEntry) -> String? {
-        let list = store.weights
-        guard list.count > 1, let lastDate = Self.date(last.day) else { return nil }
-        let weekAgo = Calendar.current.date(byAdding: .day, value: -7, to: lastDate) ?? lastDate
-        let earlier = list.dropLast()
-        let (base, tag): (WeightEntry?, String) = {
-            if let w = earlier.last(where: { (Self.date($0.day) ?? .distantFuture) <= weekAgo }) { return (w, "比一周前") }
-            return (earlier.last, "比上一次")
-        }()
-        guard let base else { return nil }
-        let diff = ((last.jin - base.jin) * 10).rounded() / 10
-        if diff == 0 { return tag + "一样" }
-        return tag + (diff > 0 ? " +" : " −") + abs(diff).formatted(.number.precision(.fractionLength(0...1)))
-    }
-
-    private var rangePicker: some View {
-        HStack(spacing: 8) {
-            ForEach(WeightRange.allCases) { r in
-                let on = r == range
-                Button { withAnimation(.easeInOut(duration: 0.25)) { range = r } } label: {
-                    Text(r.rawValue)
-                        .font(KeFont.body(14, on ? .semibold : .regular))
-                        .foregroundStyle(on ? KeColor.accentText : KeColor.inkSoft)
-                        .padding(.horizontal, 16).frame(minHeight: 36)
-                        .background(Capsule().fill(on ? KeColor.accentSoft : .clear))
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(on ? .isSelected : [])
+    private func chart(_ pts: [Point]) -> some View {
+        let values = pts.map(\.entry.jin)
+        let low = ((values.min() ?? 100) - 1).rounded(.down)
+        let high = ((values.max() ?? 120) + 1).rounded(.up)
+        let cal = Calendar.current
+        let start = cal.dateInterval(of: .month, for: month)?.start ?? month
+        let end = cal.date(byAdding: .day, value: (cal.range(of: .day, in: .month, for: month)?.count ?? 30) - 1, to: start) ?? start
+        let selected = pts.first { cal.isDate($0.date, inSameDayAs: day) }
+        return Chart {
+            ForEach(pts) { p in
+                AreaMark(x: .value("日子", p.date, unit: .day), yStart: .value("底", low), yEnd: .value("斤", p.entry.jin))
+                    .interpolationMethod(.monotone)
+                    .foregroundStyle(KeColor.accentSoft)
+                LineMark(x: .value("日子", p.date, unit: .day), y: .value("斤", p.entry.jin))
+                    .interpolationMethod(.monotone)
+                    .foregroundStyle(KeColor.accent)
+                    .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                PointMark(x: .value("日子", p.date, unit: .day), y: .value("斤", p.entry.jin))
+                    .foregroundStyle(KeColor.accent)
+                    .symbolSize(24)
+            }
+            if let selected {
+                RuleMark(x: .value("日子", selected.date, unit: .day))
+                    .foregroundStyle(KeColor.line)
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                PointMark(x: .value("日子", selected.date, unit: .day), y: .value("斤", selected.entry.jin))
+                    .foregroundStyle(KeColor.accentText)
+                    .symbolSize(90)
+                    .annotation(position: .top, spacing: 8, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
+                        Text("\(Self.shortDay(selected.entry.day)) · \(selected.entry.jinText) 斤")
+                            .font(KeFont.body(12, .semibold)).monospacedDigit()
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(Capsule().fill(KeColor.ink))
+                    }
             }
         }
-        .sensoryFeedback(.selection, trigger: range)
-    }
-
-    private var chart: some View {
-        let pts = points
-        let values = pts.map(\.jin)
-        let low = ((values.min() ?? 100) - 2).rounded(.down)
-        let high = ((values.max() ?? 120) + 2).rounded(.up)
-        return Chart(pts) { p in
-            LineMark(x: .value("日子", p.date, unit: .day), y: .value("斤", p.jin))
-                .interpolationMethod(.monotone)
-                .foregroundStyle(KeColor.accent)
-                .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
-            PointMark(x: .value("日子", p.date, unit: .day), y: .value("斤", p.jin))
-                .foregroundStyle(Calendar.current.isDate(p.date, inSameDayAs: day) ? KeColor.accentText : KeColor.accent)
-                .symbolSize(Calendar.current.isDate(p.date, inSameDayAs: day) ? 80 : 36)
-        }
+        .chartXScale(domain: start...end, range: .plotDimension(startPadding: 8, endPadding: 20))
         .chartYScale(domain: low...high)
-        // 最右边那天的日期别被截成「1…」
-        .chartXScale(range: .plotDimension(startPadding: 8, endPadding: 24))
+        .chartXSelection(value: $picked)
+        .onChange(of: picked) { _, date in
+            // 手指落在哪儿，就挑离它最近的那一笔，日历也跟着换到那天
+            guard let date, let near = pts.min(by: { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) })
+            else { return }
+            if !cal.isDate(near.date, inSameDayAs: day) { day = near.date }
+        }
         .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: 4)) { _ in
-                AxisValueLabel(format: .dateTime.month(.defaultDigits).day(), centered: false)
-                    .font(KeFont.body(12)).foregroundStyle(KeColor.inkSoft)
+            AxisMarks(values: [1, 8, 15, 22, 29].compactMap { cal.date(byAdding: .day, value: $0 - 1, to: start) }.filter { $0 <= end }) { value in
+                // 最右边的「29」别被挤成「…」：标签居中在那天上，不让它躲
+                AxisValueLabel(anchor: .top, collisionResolution: .disabled) {
+                    if let d = value.as(Date.self) { Text("\(cal.component(.day, from: d))").fixedSize() }
+                }
+                .font(KeFont.body(12)).foregroundStyle(KeColor.inkSoft)
             }
         }
         .chartYAxis {
-            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { _ in
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { _ in
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(KeColor.line)
                 AxisValueLabel().font(KeFont.body(12)).foregroundStyle(KeColor.inkSoft)
             }
         }
         .frame(height: 200)
-        .overlay {
-            if pts.isEmpty {
-                Text("这段时间没有记").font(KeFont.body(14)).foregroundStyle(KeColor.inkSoft)
-            }
-        }
-        .accessibilityLabel("体重折线，\(pts.count) 次记录")
+        .sensoryFeedback(.selection, trigger: day)
+        .accessibilityLabel("这个月的体重折线，记了 \(pts.count) 次")
     }
+
+    private func stats(_ pts: [Point]) -> some View {
+        let values = pts.map(\.entry.jin)
+        return HStack(spacing: 8) {
+            statTile("本月最低", values.min().map { Self.jin($0) } ?? "—")
+            statTile("本月最高", values.max().map { Self.jin($0) } ?? "—")
+            statTile("记了", "\(pts.count) 天")
+        }
+    }
+
+    private func statTile(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(KeFont.body(12)).foregroundStyle(KeColor.inkSoft)
+            Text(value).font(KeFont.body(16, .semibold)).monospacedDigit().foregroundStyle(KeColor.ink)
+                .lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12).padding(.vertical, 12)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(KeColor.accentSoft))
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: 按钮、最近几笔
 
     private var recordButton: some View {
         let key = HomeReminderCoordinator.dayKey(day)
         let existing = store.weight(on: day)
         let when = Calendar.current.isDateInToday(day) ? "今天" : Self.dayText(key)
-        let title = existing.map { "改\(when) · \($0.jinText) 斤" } ?? "记一下\(when)的体重"
+        let title = existing == nil ? "记\(when)的体重" : "改\(when)的体重"
         return Button {
             onEdit(existing ?? WeightEntry(day: key, jin: store.weights.last?.jin ?? 0))
         } label: {
-            Text(title)
-                .font(KeFont.body(16, .medium))
-                .foregroundStyle(existing == nil ? .white : KeColor.accentText)
-                .frame(maxWidth: .infinity, minHeight: 48)
-                .background(Capsule().fill(existing == nil ? KeColor.accent : .clear))
-                .overlay(Capsule().stroke(existing == nil ? .clear : KeColor.accent, lineWidth: 1))
+            Label(title, systemImage: existing == nil ? "plus" : "pencil")
+                .font(KeFont.body(16, .semibold))
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, minHeight: 56)
+                .background(Capsule().fill(KeColor.accent))
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("weight-record")
+    }
+
+    private var recent: some View {
+        let list = store.weights
+        let rows = Array(list.enumerated().reversed().prefix(5))
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("最近几笔").font(KeFont.body(18, .semibold)).foregroundStyle(KeColor.ink)
+            VStack(spacing: 0) {
+                ForEach(Array(rows.enumerated()), id: \.element.element.id) { n, row in
+                    let (i, w) = row
+                    Button { onEdit(w) } label: {
+                        HStack {
+                            Text(Self.shortDay(w.day)).font(KeFont.body(14)).foregroundStyle(KeColor.inkSoft)
+                            Spacer()
+                            if i > 0 {
+                                Text(Self.diffText(w.jin - list[i - 1].jin))
+                                    .font(KeFont.body(12)).monospacedDigit().foregroundStyle(KeColor.inkSoft)
+                                    .padding(.trailing, 20)
+                            }
+                            Text(w.jinText + " 斤").font(KeFont.body(16, .semibold)).monospacedDigit().foregroundStyle(KeColor.ink)
+                                .frame(minWidth: 72, alignment: .trailing)
+                        }
+                        .padding(.horizontal, 20).frame(minHeight: 56)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    if n < rows.count - 1 { Rectangle().fill(KeColor.line).frame(height: 1).padding(.horizontal, 20) }
+                }
+            }
+            .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(KeColor.paper))
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(KeColor.line, lineWidth: 1))
+        }
+    }
+
+    // MARK: 小工具
+
+    static func jin(_ v: Double) -> String { v.formatted(.number.precision(.fractionLength(0...1))) + " 斤" }
+
+    static func diffText(_ diff: Double) -> String {
+        let d = (diff * 10).rounded() / 10
+        if d == 0 { return "±0" }
+        return (d > 0 ? "+" : "−") + abs(d).formatted(.number.precision(.fractionLength(0...1)))
     }
 
     static func date(_ day: String) -> Date? {
@@ -192,11 +282,16 @@ struct WeightPanel: View {
 
     static func dayText(_ day: String) -> String {
         let p = day.prefix(10).split(separator: "-").compactMap { Int($0) }
-        return p.count == 3 ? "\(p[1])月\(p[2])日" : day
+        return p.count == 3 ? "\(p[1]) 月 \(p[2]) 日" : day
+    }
+
+    static func shortDay(_ day: String) -> String {
+        let p = day.prefix(10).split(separator: "-").compactMap { Int($0) }
+        return p.count == 3 ? "\(p[1])/\(p[2])" : day
     }
 }
 
-/// 记一笔 / 改一笔：一个大数字输入框，斤
+/// 记一笔 / 改一笔：她输公斤（秤上就是公斤），下面自动换成斤，存的是斤
 struct WeightEditor: View {
     let entry: WeightEntry
     let onSave: (WeightEntry) -> Void
@@ -207,36 +302,45 @@ struct WeightEditor: View {
 
     init(entry: WeightEntry, onSave: @escaping (WeightEntry) -> Void, onDelete: @escaping (WeightEntry) -> Void) {
         self.entry = entry; self.onSave = onSave; self.onDelete = onDelete
-        _text = State(initialValue: entry.jin > 0 ? entry.jinText : "")
+        _text = State(initialValue: entry.jin > 0 ? entry.kgText : "")
     }
 
-    private var value: Double? {
-        Double(text.replacingOccurrences(of: ",", with: ".")).flatMap { (40...400).contains($0) ? $0 : nil }
+    /// 输的公斤数（20–200 才算）
+    private var kg: Double? {
+        Double(text.replacingOccurrences(of: ",", with: ".")).flatMap { (20...200).contains($0) ? $0 : nil }
     }
 
     var body: some View {
-        VStack(spacing: 24) {
+        VStack(spacing: 20) {
             HStack {
                 Text(WeightPanel.dayText(entry.day)).font(KeFont.title(18)).foregroundStyle(KeColor.ink)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button("好了") {
-                    if let value { onSave(WeightEntry(id: entry.id, day: entry.day, jin: value, note: entry.note)) }
+                    if let kg {
+                        onSave(WeightEntry(id: entry.id, day: entry.day, jin: (kg * 2 * 10).rounded() / 10, note: entry.note))
+                    }
                     dismiss()
                 }
-                .font(KeFont.body(16, .semibold)).foregroundStyle(value == nil ? KeColor.inkSoft : KeColor.accentText)
-                .disabled(value == nil)
+                .font(KeFont.body(16, .semibold)).foregroundStyle(kg == nil ? KeColor.inkSoft : KeColor.accentText)
+                .disabled(kg == nil)
                 .frame(minWidth: 44, minHeight: 44)
             }
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                TextField("0", text: $text)
-                    .font(KeFont.number(56)).monospacedDigit().foregroundStyle(KeColor.ink)
-                    .multilineTextAlignment(.center)
-                    .keyboardType(.decimalPad)
-                    .focused($focused)
-                    .fixedSize()
-                    .accessibilityIdentifier("weight-input")
-                Text("斤").font(KeFont.body(16)).foregroundStyle(KeColor.inkSoft)
+            VStack(spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    TextField("0", text: $text)
+                        .font(KeFont.number(56)).monospacedDigit().foregroundStyle(KeColor.ink)
+                        .multilineTextAlignment(.center)
+                        .keyboardType(.decimalPad)
+                        .focused($focused)
+                        .fixedSize()
+                        .accessibilityIdentifier("weight-input")
+                    Text("kg").font(KeFont.body(16)).foregroundStyle(KeColor.inkSoft)
+                }
+                Text(kg.map { "= " + WeightPanel.jin($0 * 2) } ?? " ")
+                    .font(KeFont.body(16, .medium)).monospacedDigit().foregroundStyle(KeColor.accentText)
+                    .contentTransition(.numericText())
+                    .animation(.easeOut(duration: 0.15), value: kg)
             }
             .frame(maxWidth: .infinity)
             if !entry.id.isEmpty {
@@ -246,7 +350,7 @@ struct WeightEditor: View {
             }
         }
         .padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 12)
-        .presentationDetents([.height(entry.id.isEmpty ? 220 : 270)])
+        .presentationDetents([.height(entry.id.isEmpty ? 250 : 300)])
         .presentationBackground(KeColor.paper)
         .onAppear { focused = true }
     }

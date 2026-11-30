@@ -106,7 +106,7 @@ struct UsPondView: View {
                     upcomingSection.padding(.top, 2)
                     monthOverview.padding(.top, 28)
                 } else if face == .weight {
-                    WeightPanel(store: bodyLog, day: weightDay) { editingWeight = $0 }
+                    WeightPanel(store: bodyLog, month: month, day: $weightDay) { editingWeight = $0 }
                         .padding(.top, 8).padding(.bottom, 20)
                 } else {
                     PoopPanel(store: bodyLog, month: month, day: poopDay,

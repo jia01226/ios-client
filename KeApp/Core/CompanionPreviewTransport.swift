@@ -98,7 +98,7 @@ final class CompanionPreviewTransport: URLProtocol {
                 // 验收用：这两个月记过几次体重，画折线
                 let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX")
                 let day = { (n: Int) in f.string(from: Calendar.current.date(byAdding: .day, value: n, to: .now)!) }
-                let rows = [(-50, 120.0), (-40, 121.2), (-30, 122.0), (-21, 121.4), (-12, 120.6), (-3, 120.0), (0, 119.4)]
+                let rows = [(-50, 120.0), (-40, 121.2), (-29, 122.0), (-25, 121.6), (-21, 121.4), (-17, 121.0), (-12, 120.6), (-8, 120.8), (-3, 120.0), (-1, 119.8), (0, 119.4)]
                 body = #"{"weights":["# + rows.enumerated().map { i, r in #"{"id":"w\#(i)","day":"\#(day(r.0))","jin":\#(r.1)}"# }.joined(separator: ",") + "]}"
             case let p where p.hasSuffix("/moments"):
                 body = #"[{"id":1,"author":"user","content":"今天的天空很好看。","image":"/uploads/companion-preview.png","created_at":"2026-09-09 10:00:00","user_liked":0,"ai_liked":0,"comments":[]}]"#
