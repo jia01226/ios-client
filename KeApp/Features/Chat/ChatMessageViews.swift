@@ -323,15 +323,12 @@ struct ChatDateDividerRow: View {
         HStack {
             Spacer(minLength: 0)
             Text(ChatTimelineDate.visibleLabel(for: date))
-                .font(theme.font.caption.weight(.medium))
-                .foregroundStyle(theme.lockscreenGlass ? theme.chatTextSecondary : theme.color.textOnAccent)
+                // 11-30 统一：去掉深灰小胶囊，只留一行淡墨小字（不在壁纸上压一块深色）
+                .font(theme.font.caption)
+                .foregroundStyle(theme.chatTextSecondary)
                 .modifier(ChatLegibility())
                 .padding(.horizontal, theme.metric.gapM)
                 .padding(.vertical, theme.metric.gapXS)
-                .background(
-                    Capsule(style: .continuous)
-                        .fill(theme.lockscreenGlass ? .clear : theme.color.textPrimary.opacity(0.92))
-                )
             Spacer(minLength: 0)
         }
         .padding(.horizontal, theme.metric.pagePadding)

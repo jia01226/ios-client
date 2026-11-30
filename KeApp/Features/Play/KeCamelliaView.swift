@@ -236,7 +236,8 @@ struct KeSpaceView: View {
             ZStack(alignment: .topLeading) {
                 bloom(size: flower, center: center)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("A world in bloom.").font(.custom("Baskerville-Italic", size: 25 * s, relativeTo: .title))
+                    // 11-30 统一：英文只留 Pinyon 一种花体（规范里 Baskerville 斜体不再用）
+                    Text("A world in bloom.").font(KeFont.script(32 * s, .title))
                         .foregroundStyle(Cool.ink).accessibilityAddTraits(.isHeader)
                     Text("慢慢转，慢慢认识我。").font(.custom("NotoSerifSC-Light", size: 12 * s, relativeTo: .footnote))
                         .tracking(1).foregroundStyle(Cool.secondary).padding(.top, 10 * s)
@@ -357,7 +358,7 @@ struct KeSpaceView: View {
                         .foregroundStyle(on ? Cool.ink : Cool.secondary)
                     if fresh { Circle().fill(Cool.mauve).frame(width: 5, height: 5).accessibilityHidden(true) }
                 }
-                Text(entry.english).font(.custom("Baskerville-Italic", size: 12 * s, relativeTo: .caption))
+                Text(entry.english).font(KeFont.script(17 * s, .caption))
                     .foregroundStyle(Cool.secondary).lineLimit(1).fixedSize().opacity(on ? 1 : 0)
             }
             .offset(x: on ? 7 * s : 0)

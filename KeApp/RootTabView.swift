@@ -202,18 +202,21 @@ struct RootTabView: View {
             let hover = dockDragX.map { min(tabs.count - 1, max(0, Int($0 / max(1, w)))) } ?? current
             let pillX = dockDragX.map { min(max($0, w / 2), geo.size.width - w / 2) } ?? (CGFloat(current) + 0.5) * w
             ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: theme.metric.chromeDockItemRadius, style: .continuous)
-                    .fill(reduceTransparency ? Ink.accent.opacity(0.08) : Ink.dockSelection)
-                    .frame(width: w - 3, height: geo.size.height)
-                    .scaleEffect(dockDragX == nil ? 1 : 1.08)
-                    .position(x: pillX, y: geo.size.height / 2)
+                // 11-30 统一：当前页不再垫一层亮，改成字下面一个藕粉小点（跟「柯的」菜单的小点呼应）；滑的时候小点跟着手指走
+                Circle()
+                    .fill(KeColor.accent)
+                    .frame(width: 5, height: 5)
+                    .scaleEffect(dockDragX == nil ? 1 : 1.3)
+                    .position(x: pillX, y: geo.size.height / 2 + 14)
                     .animation(dockDragX == nil ? .spring(response: 0.35, dampingFraction: 0.8) : .interactiveSpring(response: 0.18, dampingFraction: 0.86), value: pillX)
                     .animation(.spring(response: 0.3, dampingFraction: 0.7), value: dockDragX == nil)
                 HStack(spacing: 0) {
                     ForEach(Array(tabs.enumerated()), id: \.offset) { index, item in
                         let lit = index == hover
                         Text(item.1).font(theme.font.dockLabel).tracking(theme.font.dockTracking)
+                            .fontWeight(lit ? .semibold : .regular)
                             .foregroundStyle(lit ? Ink.primary : Ink.secondary)
+                            .offset(y: -3)
                             .frame(width: w, height: geo.size.height)
                             .accessibilityElement()
                             .accessibilityLabel(item.1)

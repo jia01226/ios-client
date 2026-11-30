@@ -258,8 +258,8 @@ struct Typo {
     // 126：顶栏「柯」跟设计稿一样用宋体（思源宋体 Regular），不再是粗系统字
     let chatHeader  = Font.custom("NotoSerifSC-Regular", size: 21, relativeTo: .title3)
     let chatStatus  = Font.system(size: 10.5, weight: .regular)
-    /// 底栏三个字：设计稿 Songti SC 14 / 字距 2.4；App 里没有系统宋体，用自带的思源宋体细体
-    let dockLabel   = Font.custom("NotoSerifSC-Light", size: 14, relativeTo: .footnote)
+    /// 底栏三个字：思源宋体 Regular 15（11-30 统一：不再用细体，太淡）；选中的加粗、下面一个藕粉小点
+    let dockLabel   = Font.custom("NotoSerifSC-Regular", size: 15, relativeTo: .footnote)
     let dockTracking: CGFloat = 2.4
     let menuIcon    = Font.system(size: 20, weight: .semibold)
     let composerIcon = Font.system(size: 18, weight: .regular)
@@ -766,6 +766,7 @@ enum KeColor {
     static let noteSoft = Color(hex: 0xFEF5F7)
     static let noteText = Color(hex: 0xB06D86)
     static let night = Color(hex: 0x141826)       // 只给记忆星河、夜里日记
+    static let buttonText = Color(hex: 0x674452)  // 11-30 她定：藕粉主按钮上的字（白字太轻、墨色太重）；今天的圆圈数字也用它
 }
 
 enum KeFont {
@@ -781,6 +782,10 @@ enum KeFont {
     }
     /// 正文、按钮、日期、标签：系统字体
     static func body(_ size: CGFloat = 16, _ weight: Font.Weight = .regular) -> Font { .system(size: size, weight: weight) }
+    /// 主按钮的字：宋体 18 加粗（11-30 她定）
+    static func button(_ size: CGFloat = 18) -> Font {
+        .custom("NotoSerifSC-Regular", size: size, relativeTo: .headline).weight(.semibold)
+    }
     /// 英文点缀：只留 Pinyon Script，一页最多一处
     static func script(_ size: CGFloat, _ style: Font.TextStyle = .body) -> Font {
         .custom("PinyonScript-Regular", size: size, relativeTo: style)
@@ -800,4 +805,32 @@ enum KeTag {
     static let doctor = KeTagStyle(fill: Color(hex: 0xEDE6F5), text: Color(hex: 0x654F8E), edge: Color(hex: 0xEDE6F5))    // 就医：淡紫
     static let outing = KeTagStyle(fill: Color(hex: 0xF9E8E0), text: Color(hex: 0x95604B), edge: Color(hex: 0xF9E8E0))    // 别的（秋游、聚餐）：杏色
     static let star = Color(hex: 0xE6C35C)    // 纪念日 / 生日的小星
+}
+
+/// 11-30 统一的按钮：主按钮藕粉实心 + 深藕宋体字；次按钮藕粉 1pt 描边 + 藕粉字。页面里只用这两个，不再各写各的。
+struct KePrimaryButtonStyle: ButtonStyle {
+    var fullWidth = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(KeFont.button())
+            .foregroundStyle(KeColor.buttonText)
+            .padding(.horizontal, 28)
+            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 52)
+            .background(Capsule(style: .continuous).fill(KeColor.accent))
+            .opacity(configuration.isPressed ? 0.8 : 1)
+            .contentShape(Capsule(style: .continuous))
+    }
+}
+
+struct KeSecondaryButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(KeFont.body(15, .medium))
+            .foregroundStyle(KeColor.accentText)
+            .padding(.horizontal, 20)
+            .frame(minHeight: 44)
+            .overlay(Capsule(style: .continuous).strokeBorder(KeColor.accent, lineWidth: 1))
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .contentShape(Capsule(style: .continuous))
+    }
 }
