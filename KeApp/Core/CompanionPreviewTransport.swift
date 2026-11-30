@@ -94,6 +94,12 @@ final class CompanionPreviewTransport: URLProtocol {
                 body = #"{"sealed":true,"outside":[{"id":1,"title":"给你留的一页","teaser":"窗边的灯还亮着。","content":"窗边的灯还亮着。","visibility":"released","created_at":"2026-10-07"}]}"#
             case let p where p.hasSuffix("/work/drawer"):
                 body = ##"{"summary":{"running":1,"today":4,"last_dispatch":"2026-09-19 19:05","last_dispatch_ago":"3小时前"},"tasks":[{"id":"work-a1","status":"running","instruction":"把抽屉页接上真实的派活记录，跑完告诉我","created_at":"2026-09-19 19:05","updated_at":"2026-09-19 19:32","steps":38,"runs":[{"title":"跑：读现有接口","detail":"先看了已有接口，确认字段名和落库的表对得上。","status":"succeeded","created_at":"2026-09-19 19:06"}]}]}"##
+            case let p where p.hasSuffix("/bodylog/weights"):
+                // 验收用：这两个月记过几次体重，画折线
+                let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX")
+                let day = { (n: Int) in f.string(from: Calendar.current.date(byAdding: .day, value: n, to: .now)!) }
+                let rows = [(-50, 120.0), (-40, 121.2), (-30, 122.0), (-21, 121.4), (-12, 120.6), (-3, 120.0), (0, 119.4)]
+                body = #"{"weights":["# + rows.enumerated().map { i, r in #"{"id":"w\#(i)","day":"\#(day(r.0))","jin":\#(r.1)}"# }.joined(separator: ",") + "]}"
             case let p where p.hasSuffix("/moments"):
                 body = #"[{"id":1,"author":"user","content":"今天的天空很好看。","image":"/uploads/companion-preview.png","created_at":"2026-09-09 10:00:00","user_liked":0,"ai_liked":0,"comments":[]}]"#
             case let p where p.hasSuffix("/companion/records"):

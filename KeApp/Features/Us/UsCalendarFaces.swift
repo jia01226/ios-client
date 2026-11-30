@@ -6,12 +6,13 @@ import SwiftUI
 // 排班那面照旧画班次、月经的粉、亲密的小心；奶茶、出恭各一面。
 
 enum CalendarFace: String, CaseIterable, Identifiable {
-    case shift, tea, poop
+    // 11-30 她：「奶茶那个功能不要了，那个 tab 做体重」
+    case shift, weight, poop
     var id: String { rawValue }
     var label: String {
         switch self {
         case .shift: return "排班"
-        case .tea: return "奶茶"
+        case .weight: return "体重"
         case .poop: return "出恭"
         }
     }
@@ -19,7 +20,7 @@ enum CalendarFace: String, CaseIterable, Identifiable {
     var tint: Color {
         switch self {
         case .shift: return .clear
-        case .tea: return Color(hex: 0xEFE2D2)    // 奶茶色
+        case .weight: return KeColor.accentSoft
         case .poop: return Color(hex: 0xE6EBDD)   // 淡淡的草绿（顺）
         }
     }
@@ -75,7 +76,6 @@ struct FaceDayCell: View {
     private var label: String {
         guard count > 0 else { return " " }
         switch face {
-        case .tea: return "\(count) 杯"
         case .poop:
             if let f = feel.flatMap(PoopFeel.init(rawValue:)), f != .ok { return f.label }
             return "\(count) 次"
@@ -121,7 +121,7 @@ struct FaceDaySheet: View {
     private static let title: DateFormatter = {
         let f = DateFormatter(); f.locale = Locale(identifier: "zh_CN"); f.dateFormat = "M月d日 EEE"; return f
     }()
-    private var unit: String { face == .tea ? "杯" : "次" }
+    private var unit: String { "次" }
 
     var body: some View {
         VStack(spacing: 18) {

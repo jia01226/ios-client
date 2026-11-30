@@ -29,10 +29,9 @@ struct UsPondView: View {
     /// 11-17 她：「正常就是排班日历，然后切换奶茶、粑粑、亲密」——每次进来都是排班那面
     @State private var face: CalendarFace = .shift
     @State private var faceDay: PondDay?
-    /// 11-17 奶茶本本：点哪天，日历下面就列哪天的几杯
-    @State private var teaDay = Date.now
-    @State private var editingCup: TeaCup?
-    @State private var teaBudgetOpen = false
+    /// 11-30 体重：点哪天，下面的按钮就记哪天
+    @State private var weightDay = Date.now
+    @State private var editingWeight: WeightEntry?
     /// 11-17 出恭本本：点哪天，日历下面列哪天的几次
     @State private var poopDay = Date.now
     @State private var editingPoop: PoopLog?
@@ -106,12 +105,9 @@ struct UsPondView: View {
                     // 11-18 她：「中间 ----- 下面看医生 / 奶茶杯数 / 本月次数要一致的高度」——三面下面第一行都从同一个高度起
                     upcomingSection.padding(.top, 2)
                     monthOverview.padding(.top, 28)
-                } else if face == .tea {
-                    TeaPanel(store: bodyLog, month: month, day: teaDay,
-                             onAdd: { editingCup = TeaCup(day: HomeReminderCoordinator.dayKey(teaDay)) },
-                             onEdit: { editingCup = $0 },
-                             onBudget: { teaBudgetOpen = true })
-                        .padding(.top, 8).padding(.bottom, 18)
+                } else if face == .weight {
+                    WeightPanel(store: bodyLog, day: weightDay) { editingWeight = $0 }
+                        .padding(.top, 8).padding(.bottom, 20)
                 } else {
                     PoopPanel(store: bodyLog, month: month, day: poopDay,
                               onAdd: { editingPoop = PoopLog(day: HomeReminderCoordinator.dayKey(poopDay)) },
@@ -144,20 +140,15 @@ struct UsPondView: View {
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await stores.refresh(month: month, onlyIfStale: true) } } }
         .onChange(of: month) { _, m in Task { await love.load(m); await bodyLog.load(m) } }
         .sheet(item: $faceDay) { day in faceSheet(day.date) }
-        .sheet(item: $editingCup) { cup in
-            TeaCupEditor(cup: cup, isNew: cup.id.isEmpty, recentBrands: bodyLog.recentBrands,
-                         upload: { await bodyLog.uploadPhoto($0) },
-                         onSave: { saved in Task { await bodyLog.saveCup(saved) } },
-                         onDelete: { gone in Task { await bodyLog.deleteCup(gone) } })
-                .environmentObject(Theme.shared)
+        .sheet(item: $editingWeight) { entry in
+            WeightEditor(entry: entry,
+                         onSave: { saved in Task { await bodyLog.saveWeight(saved) } },
+                         onDelete: { gone in Task { await bodyLog.deleteWeight(gone) } })
         }
         .sheet(item: $editingPoop) { log in
             PoopEditor(log: log, isNew: log.id.isEmpty,
                        onSave: { saved in Task { await bodyLog.savePoop(saved) } },
                        onDelete: { gone in Task { await bodyLog.deletePoop(gone) } })
-        }
-        .sheet(isPresented: $teaBudgetOpen) {
-            TeaBudgetSheet(budget: bodyLog.teaBudget) { m, w in Task { await bodyLog.setBudget(monthBudget: m, weekCups: w) } }
         }
         .sheet(item: $editDay, onDismiss: { periods.clearStatus() }) { day in daySheet(day.date) }
         .sheet(item: $openEvent) { event in
@@ -655,9 +646,9 @@ struct UsPondView: View {
     @ViewBuilder private func cell(_ date: Date, anniversaries: Set<String>) -> some View {
         switch face {
         case .shift: dayCell(date, anniversary: anniversaries.contains(HomeReminderCoordinator.dayKey(date)))
-        case .tea:
-            TeaDayCell(date: date, cups: bodyLog.teaCups(on: date),
-                       selected: Calendar.current.isDate(date, inSameDayAs: teaDay)) { teaDay = date }
+        case .weight:
+            WeightDayCell(date: date, entry: bodyLog.weight(on: date),
+                          selected: Calendar.current.isDate(date, inSameDayAs: weightDay)) { weightDay = date }
         case .poop:
             PoopDayCell(date: date, logs: bodyLog.poopLogs(on: date),
                         selected: Calendar.current.isDate(date, inSameDayAs: poopDay)) { poopDay = date }
@@ -668,7 +659,7 @@ struct UsPondView: View {
     private var faceSummary: some View {
         let line: String
         switch face {
-        case .tea: line = "这个月喝了 \(bodyLog.teaMonth(month)) 杯奶茶"
+        case .weight: line = ""
         case .poop:
             let gap = bodyLog.daysSinceLastPoop()
             line = "这个月出恭 \(bodyLog.poopMonth(month)) 次" + (gap.map { $0 == 0 ? " · 今天有过了" : " · 上一次是 \($0) 天前" } ?? "")
@@ -687,8 +678,8 @@ struct UsPondView: View {
 
     @ViewBuilder private func faceSheet(_ date: Date) -> some View {
         switch face {
-        case .tea:
-            EmptyView()   // 奶茶点一天是在日历下面列出来（TeaPanel），不弹小窗
+        case .weight:
+            EmptyView()   // 体重点一天是选中那天，记在下面的按钮里
         case .poop:
             EmptyView()   // 出恭点一天是在日历下面列出来（PoopPanel）
         case .shift:
@@ -1237,7 +1228,8 @@ enum Cool {
             async let d: Void = book.load()
             async let e: Void = love.load(month)
             async let f: Void = bodyLog.load(month)
-            _ = await (a, b, c, d, e, f)
+            async let g: Void = bodyLog.loadWeights()
+            _ = await (a, b, c, d, e, f, g)
         }
         loading = task
         await task.value

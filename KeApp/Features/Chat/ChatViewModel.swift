@@ -156,6 +156,7 @@ final class ChatViewModel: ObservableObject {
     private var landWholeUntil: Date?
     private var failedUpload: AttachmentUploadPayload?
     private var lastModelQuotaLoad: Date?
+    private var lastModelsLoad: Date?
     private var modelQuotaRequestRevision = 0
     private let networkMonitor = NWPathMonitor()
     private let networkQueue = DispatchQueue(label: "loveapp.chat.connectivity")
@@ -1425,7 +1426,13 @@ final class ChatViewModel: ObservableObject {
 #if DEBUG
         if uiTestFixture == .modelGroups { return }
 #endif
-        guard force || modelOptions.isEmpty else { return }
+        // 11-30 她：「max 额度已恢复，app 点不开选不上」——列表原来只读一次，1 号熔断时读到的「不能选」一直留着。
+        // 现在隔 30 秒再打开就重读，旧的先留着显示，新的到了再换
+        if !force, !modelOptions.isEmpty,
+           let lastModelsLoad, Date().timeIntervalSince(lastModelsLoad) < 30 {
+            return
+        }
+        guard !isLoadingModels || force else { return }
         isLoadingModels = true
         modelError = nil
         defer { isLoadingModels = false }
@@ -1445,6 +1452,7 @@ final class ChatViewModel: ObservableObject {
                 }
                 : catalog.options
             modelGroups = catalog.groups ?? []
+            lastModelsLoad = Date()
             let availableModelIDs = Set(modelOptions.map(\.id))
             if selectedModel == nil || !availableModelIDs.contains(selectedModel ?? "") {
                 selectedModel = catalog.default

@@ -1187,6 +1187,31 @@ actor APIClient {
         catch { throw APIError.decoding(error) }
     }
 
+    // 11-30 体重（「我们」日历切到体重那面：一天一条，画折线）
+    private struct WeightList: Decodable { let weights: [WeightEntry] }
+
+    func bodyWeights() async throws -> [WeightEntry] {
+        let (data, _) = try await perform(try makeRequest(path: "/api/bodylog/weights"))
+        do { return try decoder.decode(WeightList.self, from: data).weights }
+        catch { throw APIError.decoding(error) }
+    }
+
+    func saveWeight(_ entry: WeightEntry) async throws -> [WeightEntry] {
+        var request = try makeRequest(path: "/api/bodylog/weight", method: "POST")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(entry)
+        let (data, _) = try await perform(request)
+        do { return try decoder.decode(WeightList.self, from: data).weights }
+        catch { throw APIError.decoding(error) }
+    }
+
+    func deleteWeight(id: String) async throws -> [WeightEntry] {
+        guard !id.isEmpty, !id.contains("/") else { throw APIError.invalidResponse }
+        let (data, _) = try await perform(try makeRequest(path: "/api/bodylog/weight/\(id)", method: "DELETE"))
+        do { return try decoder.decode(WeightList.self, from: data).weights }
+        catch { throw APIError.decoding(error) }
+    }
+
     func setBodyLogDay(kind: String, day: String, count: Int, feel: String?) async throws -> BodyLogMonth {
         var request = try makeRequest(path: "/api/bodylog/day", method: "POST")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

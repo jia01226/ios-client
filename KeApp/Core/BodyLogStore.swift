@@ -119,6 +119,18 @@ enum PoopFeel: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// 11-30 她：「奶茶那个功能不要了，那个 tab 做体重，然后折线」——一天一条，单位斤（她平时说斤）
+struct WeightEntry: Codable, Equatable, Identifiable, Sendable {
+    var id: String = ""
+    var day: String
+    var jin: Double
+    var note: String?
+    var author: String?
+    var at: String?
+
+    var jinText: String { jin.formatted(.number.precision(.fractionLength(0...1))) }
+}
+
 protocol BodyLogAPI: Sendable {
     func bodyLog(month: String) async throws -> BodyLogMonth
     func setBodyLogDay(kind: String, day: String, count: Int, feel: String?) async throws -> BodyLogMonth
@@ -128,12 +140,18 @@ protocol BodyLogAPI: Sendable {
     func deleteTeaCup(id: String) async throws
     func setTeaBudget(monthBudget: Double?, weekCups: Int?) async throws -> BodyLogMonth
     func uploadAttachment(data: Data, fileName: String, mimeType: String) async throws -> ChatAttachment
+    func bodyWeights() async throws -> [WeightEntry]
+    func saveWeight(_ entry: WeightEntry) async throws -> [WeightEntry]
+    func deleteWeight(id: String) async throws -> [WeightEntry]
 }
 extension APIClient: BodyLogAPI {}
 
 @MainActor final class BodyLogStore: ObservableObject {
     @Published private(set) var months: [String: BodyLogMonth] = [:]
     @Published private(set) var error: String?
+    /// 11-30 体重：全部记录，按日子排好
+    @Published private(set) var weights: [WeightEntry] = []
+    @Published private(set) var weightError: String?
     private let api: any BodyLogAPI
     private let defaults: UserDefaults
     private let key: String
@@ -142,6 +160,32 @@ extension APIClient: BodyLogAPI {}
         self.api = api; self.defaults = defaults
         key = "body.log." + scope
         months = defaults.data(forKey: key).flatMap { try? JSONDecoder().decode([String: BodyLogMonth].self, from: $0) } ?? [:]
+        weights = defaults.data(forKey: key + ".weights").flatMap { try? JSONDecoder().decode([WeightEntry].self, from: $0) } ?? []
+    }
+
+    func weight(on date: Date) -> WeightEntry? {
+        let day = HomeReminderCoordinator.dayKey(date)
+        return weights.first { $0.day == day }
+    }
+
+    func loadWeights() async {
+        do { setWeights(try await api.bodyWeights()); weightError = nil }
+        catch { weightError = weights.isEmpty ? "体重没拉下来，过会儿再试" : nil }
+    }
+
+    @discardableResult func saveWeight(_ entry: WeightEntry) async -> Bool {
+        do { setWeights(try await api.saveWeight(entry)); weightError = nil; return true }
+        catch { weightError = "这次没存上，再试一次"; return false }
+    }
+
+    func deleteWeight(_ entry: WeightEntry) async {
+        do { setWeights(try await api.deleteWeight(id: entry.id)); weightError = nil }
+        catch { weightError = "没删掉，再试一次" }
+    }
+
+    private func setWeights(_ list: [WeightEntry]) {
+        weights = list.sorted { $0.day < $1.day }
+        if let data = try? JSONEncoder().encode(weights) { defaults.set(data, forKey: key + ".weights") }
     }
 
     private static func monthKey(_ date: Date) -> String { String(HomeReminderCoordinator.dayKey(date).prefix(7)) }
