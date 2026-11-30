@@ -89,9 +89,8 @@ struct RootTabView: View {
                 }
             }
             .background {
-                if selection == .drawer || selection == .us {
-                    camelliaPalette.paper.ignoresSafeArea()
-                } else if selection != .ke {
+                // 11-30 她选「最统一」：柯、我们、柯的三页都透出底下同一层 AppAtmosphere（聊天那层粉），不再各铺一张纸
+                if selection != .ke && selection != .drawer && selection != .us {
                     theme.pageBackground.ignoresSafeArea()
                 }
             }
