@@ -274,6 +274,8 @@ extension EnvironmentValues {
 extension Notification.Name {
     static let chatSettingsVisibility = Notification.Name("love.chatSettingsVisibility")
     static let openKeSettings = Notification.Name("love.openKeSettings")
+    /// 11-30：「这句没说完」旁边的「接着说」
+    static let continueKeReply = Notification.Name("love.continueKeReply")
 }
 
 /// Retained by the root while chat connects, logs in, or switches between tabs.

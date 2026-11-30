@@ -50,8 +50,12 @@ extension ChatAttachment {
 
 /// 聊天正文里给服务器看的「[塔罗#123]」不给她看（发出去的原文一个字不改）
 enum ChatTarotTag {
+    /// 11-30：服务器在被截断的回复末尾留的记号（被安全机制拦了、或者说到一半断了）。不当正文画，画成「这句没说完」
+    static let cutMark = "⟪没说完⟫"
+
     static func strip(_ text: String) -> String {
-        text.replacingOccurrences(of: #"\s*\[塔罗#\d+\]"#, with: "", options: .regularExpression)
+        text.replacingOccurrences(of: cutMark, with: "")
+            .replacingOccurrences(of: #"\s*\[塔罗#\d+\]"#, with: "", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

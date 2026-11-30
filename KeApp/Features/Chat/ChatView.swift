@@ -304,6 +304,10 @@ struct ChatView: View {
         }
         .task { await keWindow.loadWindow() }
         .onReceive(NotificationCenter.default.publisher(for: .openKeSettings)) { _ in openKeDrawer() }
+        .onReceive(NotificationCenter.default.publisher(for: .continueKeReply)) { _ in
+            scrollToLatestRequest &+= 1
+            Task { await vm.send("爸比接着说完刚才那句", reduceMotion: reduceMotion) }
+        }
         .alert("没钉上", isPresented: Binding(
             get: { keWindow.pinError != nil && !keDrawerOpen },
             set: { if !$0 { keWindow.clearPinError() } }

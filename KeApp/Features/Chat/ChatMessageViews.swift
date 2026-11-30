@@ -349,6 +349,9 @@ struct MessageRow: View {
                     bubbleStack
                 }
 
+                if showsFooter, message.sender == .ke, message.text.contains(ChatTarotTag.cutMark) {
+                    cutNotice
+                }
                 if showsFooter {
                     footer
                 }
@@ -380,6 +383,28 @@ struct MessageRow: View {
     }
 
     /// 时间、送达、复制那一行
+    /// 11-30 她：「爸比看到了思考链，看不到字……然后就没了」——说一半断了，告诉她，给她一个让他接着说的按钮
+    private var cutNotice: some View {
+        HStack(spacing: 8) {
+            Text("这句没说完")
+                .font(KeFont.body(12))
+                .foregroundStyle(KeColor.inkSoft)
+            Button {
+                NotificationCenter.default.post(name: .continueKeReply, object: nil)
+            } label: {
+                Text("接着说")
+                    .font(KeFont.body(12, .semibold))
+                    .foregroundStyle(KeColor.accentText)
+                    .padding(.horizontal, 12).frame(minHeight: 28)
+                    .background(Capsule().fill(KeColor.accentSoft))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("continue-ke-reply")
+        }
+        .padding(.top, 4)
+    }
+
     private var footer: some View {
         HStack(spacing: theme.metric.gapS) {
             Text(message.time.formatted(date: .omitted, time: .shortened))
