@@ -20,19 +20,21 @@ struct WeightDayCell: View {
 
     var body: some View {
         let isToday = Calendar.current.isDateInToday(date)
+        let isPast = !isToday && date < Calendar.current.startOfDay(for: .now)
         let day = Calendar.current.component(.day, from: date)
         Button(action: onTap) {
-            VStack(spacing: 0) {
+            // 12-01 跟排班那面同一个格子：38 的圆、衬线数字，今天藕粉实心 + 深藕字，过去的日子淡墨
+            VStack(spacing: 4) {
                 Text("\(day)")
-                    .font(KeFont.number(17, .body)).monospacedDigit()
-                    .foregroundStyle(isToday ? .white : KeColor.ink)
-                    .frame(width: 32, height: 32)
-                    .background(Circle().fill(isToday ? KeColor.accent : entry != nil ? KeColor.accentSoft : .clear))
+                    .font(KeFont.number(18, .body)).fontWeight(isToday ? .semibold : .regular).monospacedDigit()
+                    .foregroundStyle(isToday ? KeColor.buttonText : (isPast ? KeColor.inkSoft : KeColor.ink))
+                    .frame(width: 38, height: 38)
+                    .background(Circle().fill(isToday ? KeColor.accent : .clear))
                     .overlay(Circle().stroke(selected && !isToday ? KeColor.accent : .clear, lineWidth: 1))
                 Text(entry.map { $0.jinText + "斤" } ?? " ")
                     .font(KeFont.body(12, .medium)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
                     .foregroundStyle(KeColor.accentText)
-                    .padding(.top, 4)
+                    .frame(height: 22)
             }
             .frame(maxWidth: .infinity, minHeight: 68, alignment: .top)
             .contentShape(Rectangle())
@@ -63,7 +65,8 @@ struct WeightPanel: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 24) {
+        // 12-01 跟排班那面统一：不套白卡，数字、折线、三栏数字直接铺在底色上，区块之间留白分开
+        VStack(alignment: .leading, spacing: 32) {
             card
             recordButton
             if !store.weights.isEmpty { recent }
@@ -81,7 +84,7 @@ struct WeightPanel: View {
         let pts = monthPoints
         let shown = pts.last(where: { Calendar.current.isDate($0.date, inSameDayAs: day) })?.entry
             ?? pts.last?.entry ?? store.weights.last
-        return VStack(alignment: .leading, spacing: 20) {
+        return VStack(alignment: .leading, spacing: 24) {
             if let shown {
                 headline(shown, points: pts)
             } else {
@@ -92,9 +95,6 @@ struct WeightPanel: View {
                 stats(pts)
             }
         }
-        .padding(20)
-        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(KeColor.paper))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(KeColor.line, lineWidth: 1))
     }
 
     private func headline(_ entry: WeightEntry, points: [Point]) -> some View {
@@ -192,22 +192,24 @@ struct WeightPanel: View {
 
     private func stats(_ pts: [Point]) -> some View {
         let values = pts.map(\.entry.jin)
-        return HStack(spacing: 8) {
+        // 12-01 跟排班的「11 月概览」一样：没有底色格子，三栏之间两条细竖线，竖线只跟字一样高
+        return HStack(spacing: 0) {
             statTile("本月最低", values.min().map { Self.jin($0) } ?? "—")
+            Rectangle().fill(KeColor.line).frame(width: 1).padding(.vertical, 4)
             statTile("本月最高", values.max().map { Self.jin($0) } ?? "—")
+            Rectangle().fill(KeColor.line).frame(width: 1).padding(.vertical, 4)
             statTile("记了", "\(pts.count) 天")
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func statTile(_ title: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(KeFont.body(12)).foregroundStyle(KeColor.inkSoft)
-            Text(value).font(KeFont.body(16, .semibold)).monospacedDigit().foregroundStyle(KeColor.ink)
+        VStack(spacing: 6) {
+            Text(title).font(KeFont.body(13)).foregroundStyle(KeColor.inkSoft)
+            Text(value).font(KeFont.number(22, .title3)).monospacedDigit().foregroundStyle(KeColor.ink)
                 .lineLimit(1).minimumScaleFactor(0.8)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12).padding(.vertical, 12)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(KeColor.accentSoft))
+        .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
     }
 
@@ -221,46 +223,40 @@ struct WeightPanel: View {
         return Button {
             onEdit(existing ?? WeightEntry(day: key, jin: store.weights.last?.jin ?? 0))
         } label: {
+            // 12-01：套统一的主按钮（藕粉底、深藕宋体字）
             Label(title, systemImage: existing == nil ? "plus" : "pencil")
-                .font(KeFont.body(16, .semibold))
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity, minHeight: 56)
-                .background(Capsule().fill(KeColor.accent))
-                .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(KePrimaryButtonStyle(fullWidth: true))
         .accessibilityIdentifier("weight-record")
     }
 
     private var recent: some View {
         let list = store.weights
         let rows = Array(list.enumerated().reversed().prefix(5))
+        // 12-01：不套白卡、不画分隔线，一行一笔靠行高分开
         return VStack(alignment: .leading, spacing: 12) {
-            Text("最近几笔").font(KeFont.body(18, .semibold)).foregroundStyle(KeColor.ink)
+            Text("最近几笔").font(KeFont.title(18)).fontWeight(.semibold).foregroundStyle(KeColor.ink)
             VStack(spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.element.element.id) { n, row in
                     let (i, w) = row
                     Button { onEdit(w) } label: {
                         HStack {
-                            Text(Self.shortDay(w.day)).font(KeFont.body(14)).foregroundStyle(KeColor.inkSoft)
+                            Text(Self.shortDay(w.day)).font(KeFont.number(15, .body)).monospacedDigit().foregroundStyle(KeColor.inkSoft)
                             Spacer()
                             if i > 0 {
                                 Text(Self.diffText(w.jin - list[i - 1].jin))
                                     .font(KeFont.body(12)).monospacedDigit().foregroundStyle(KeColor.inkSoft)
                                     .padding(.trailing, 20)
                             }
-                            Text(w.jinText + " 斤").font(KeFont.body(16, .semibold)).monospacedDigit().foregroundStyle(KeColor.ink)
+                            Text(w.jinText + " 斤").font(KeFont.number(18, .body)).monospacedDigit().foregroundStyle(KeColor.ink)
                                 .frame(minWidth: 72, alignment: .trailing)
                         }
-                        .padding(.horizontal, 20).frame(minHeight: 56)
+                        .frame(minHeight: 52)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    if n < rows.count - 1 { Rectangle().fill(KeColor.line).frame(height: 1).padding(.horizontal, 20) }
                 }
             }
-            .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(KeColor.paper))
-            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(KeColor.line, lineWidth: 1))
         }
     }
 

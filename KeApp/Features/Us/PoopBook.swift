@@ -113,29 +113,30 @@ struct PoopDayCell: View {
 
     var body: some View {
         let isToday = Calendar.current.isDateInToday(date)
+        let isPast = !isToday && date < Calendar.current.startOfDay(for: .now)
         let done = logs.filter { !$0.isNone }.count
         Button(action: onTap) {
-            VStack(spacing: 0) {
-                // 11-18：数字跟排班、奶茶那两面一样大、一样的位置（以前 28×26、小一号，切过来会跳）
+            VStack(spacing: 4) {
+                // 12-01 跟排班那面同一个格子：38 的圆、衬线数字，今天藕粉实心 + 深藕字，过去的日子淡墨
                 Text("\(Calendar.current.component(.day, from: date))")
-                    .font(Cool.didot(17, .body)).monospacedDigit()
-                    .foregroundStyle(isToday ? Cool.ink : Cool.number)
+                    .font(KeFont.number(18, .body)).fontWeight(isToday ? .semibold : .regular).monospacedDigit()
+                    .foregroundStyle(isToday ? KeColor.buttonText : (isPast ? KeColor.inkSoft : KeColor.ink))
                     .lineLimit(1).minimumScaleFactor(0.7)
-                    .frame(width: 32, height: 32)
-                    .background(Circle().fill(isToday ? Cool.today : .clear))
-                    .overlay(Circle().stroke(selected ? Cool.mauve : .clear, lineWidth: 1))
+                    .frame(width: 38, height: 38)
+                    .background(Circle().fill(isToday ? KeColor.accent : .clear))
+                    .overlay(Circle().stroke(selected && !isToday ? KeColor.accent : .clear, lineWidth: 1))
                 ZStack(alignment: .topTrailing) {
                     if logs.isEmpty {
                         Color.clear
                     } else {
                         PoopBlob(mood: PoopMood(day: logs), width: 24)
                         if done > 1 {
-                            Text("\(done)").font(.system(size: 9, weight: .medium)).foregroundStyle(.white)
-                                .frame(width: 13, height: 13).background(Circle().fill(Cool.mauve)).offset(x: 5, y: -3)
+                            Text("\(done)").font(KeFont.body(9, .semibold)).foregroundStyle(KeColor.buttonText)
+                                .frame(width: 13, height: 13).background(Circle().fill(KeColor.accent)).offset(x: 5, y: -3)
                         }
                     }
                 }
-                .frame(width: 28, height: 20)
+                .frame(width: 28, height: 22)
             }
             .frame(maxWidth: .infinity, minHeight: 68, maxHeight: 68, alignment: .top)
             .contentShape(Rectangle())
@@ -162,45 +163,52 @@ struct PoopPanel: View {
     var body: some View {
         let logs = store.poopLogs(on: day)
         let gap = store.daysSinceLastPoop()
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
+        // 12-01 跟排班、体重统一：四个数是「概览」那种——没有灰格子，栏之间细竖线；
+        // 下面是那天的标题 + 主按钮「记一次」，再下面那天的几次
+        VStack(alignment: .leading, spacing: 32) {
+            HStack(spacing: 0) {
                 stat("\(store.poopMonth(month))", "本月次数")
+                divider
                 stat(gap.map { $0 == 0 ? "今天" : "\($0) 天前" } ?? "—", "上一次")
+                divider
                 stat("\(store.poopHard(month))", "不顺")
+                divider
                 stat("\(store.poopNone(month))", "没出来")
             }
-            HStack {
-                Text(Self.dayTitle.string(from: day) + " · \(logs.filter { !$0.isNone }.count) 次").font(Cool.song(14, .subheadline)).foregroundStyle(Cool.ink)
-                Spacer()
-                Button(action: onAdd) {
-                    Text("新增").font(Cool.song(13, .subheadline)).foregroundStyle(.white)
-                        .padding(.horizontal, 16).frame(minHeight: 32)
-                        .background(Capsule().fill(Cool.mauve))
-                        .frame(minHeight: 44).contentShape(Rectangle())
+            .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(Self.dayTitle.string(from: day)).font(KeFont.title(18)).fontWeight(.semibold).foregroundStyle(KeColor.ink)
+                    Text("\(logs.filter { !$0.isNone }.count) 次").font(KeFont.body(13)).foregroundStyle(KeColor.inkSoft)
+                        .padding(.leading, 6)
+                    Spacer()
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("poop-add")
-            }
-            if logs.isEmpty {
-                Text("这天还没有。懒得点的话，跟柯说一声他就记上。").font(Cool.tiny()).foregroundStyle(Cool.secondary)
-            }
-            ForEach(logs) { log in
-                Button { onEdit(log) } label: { row(log) }.buttonStyle(.plain)
+                Button(action: onAdd) { Label("记一次", systemImage: "plus") }
+                    .buttonStyle(KePrimaryButtonStyle(fullWidth: true))
+                    .accessibilityIdentifier("poop-add")
+                // 12-01：「懒得点的话，跟柯说一声…」是说明书式小字，按规范去掉；空的那天就什么都不写
+                ForEach(logs) { log in
+                    Button { onEdit(log) } label: { row(log) }.buttonStyle(.plain)
+                }
             }
             if let error = store.error {
-                Text(error).font(Cool.tiny()).foregroundStyle(Cool.secondary)
+                Text(error).font(KeFont.body(12)).foregroundStyle(KeColor.inkSoft)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private var divider: some View {
+        Rectangle().fill(KeColor.line).frame(width: 1).padding(.vertical, 4)
+    }
+
     private func stat(_ value: String, _ label: String) -> some View {
-        VStack(spacing: 3) {
-            Text(value).font(Cool.didot(18, .title3)).foregroundStyle(Cool.ink).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
-            Text(label).font(Cool.tiny()).foregroundStyle(Cool.secondary)
+        VStack(spacing: 6) {
+            Text(label).font(KeFont.body(13)).foregroundStyle(KeColor.inkSoft)
+            Text(value).font(KeFont.number(24, .title3)).foregroundStyle(KeColor.ink).monospacedDigit()
+                .lineLimit(1).minimumScaleFactor(0.7)
         }
-        .frame(maxWidth: .infinity, minHeight: 56, maxHeight: 56)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Cool.line.opacity(0.35)))
+        .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
     }
 
@@ -211,16 +219,16 @@ struct PoopPanel: View {
         let sub = [log.shape.flatMap(PoopShape.init(rawValue:))?.label, log.note, log.author == "ke" ? "柯记的" : nil]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         return HStack(spacing: 12) {
-            Text(log.time ?? "").font(Cool.didot(15, .subheadline)).foregroundStyle(Cool.ink).monospacedDigit().frame(width: 46, alignment: .leading)
+            Text(log.time ?? "").font(KeFont.number(15, .subheadline)).foregroundStyle(KeColor.ink).monospacedDigit().frame(width: 46, alignment: .leading)
             PoopBlob(mood: mood, width: 32)
             VStack(alignment: .leading, spacing: 3) {
-                Text(head).font(Cool.song(14, .subheadline)).foregroundStyle(Cool.ink)
-                if !sub.isEmpty { Text(sub).font(Cool.tiny()).foregroundStyle(Cool.secondary).lineLimit(2) }
+                Text(head).font(KeFont.body(15, .medium)).foregroundStyle(KeColor.ink)
+                if !sub.isEmpty { Text(sub).font(KeFont.body(12)).foregroundStyle(KeColor.inkSoft).lineLimit(2) }
             }
             Spacer(minLength: 4)
-            Image(systemName: "chevron.right").font(.system(size: 11, weight: .light)).foregroundStyle(Cool.secondary)
+            Image(systemName: "chevron.right").font(.system(size: 11, weight: .regular)).foregroundStyle(KeColor.inkSoft)
         }
-        .padding(.vertical, 6)
+        .frame(minHeight: 52)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityHint("改这一次")

@@ -294,7 +294,7 @@ extension APIClient: BodyLogAPI {}
             error = nil
             persist()
         } catch {
-            self.error = months[key] == nil ? "奶茶、出恭的记录没拉下来，过会儿再试" : nil
+            self.error = months[key] == nil ? "出恭的记录没拉下来，过会儿再试" : nil
         }
     }
 
