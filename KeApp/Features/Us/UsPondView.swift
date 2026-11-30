@@ -245,40 +245,38 @@ struct UsPondView: View {
     }
 
     /// 11-25 她：日历要能左右滑动翻月，不用去点那两个小箭头
-    private var monthSwipe: some Gesture {
-        DragGesture(minimumDistance: 10)
-            .onChanged { value in
-                let dx = value.translation.width, dy = value.translation.height
-                guard swiping || (abs(dx) > 12 && abs(dx) > abs(dy) * 1.2) else { return }
-                swiping = true
-                // 跟着手指走一点（带阻尼），让她觉得「抓住了」，不是松手后才动
-                swipeX = reduceMotion ? 0 : dx * 0.45
+    /// 11-30：月历上横着划才换月份——横向位移要大于竖向的 1.5 倍才接管；竖着划整个交给外面的翻页
+    private static let monthSwipeRatio: CGFloat = 1.5
+
+    private func monthSwipeChanged(dx: CGFloat, dy: CGFloat) {
+        guard swiping || (abs(dx) > 12 && abs(dx) > abs(dy) * Self.monthSwipeRatio) else { return }
+        swiping = true
+        // 跟着手指走一点（带阻尼），让她觉得「抓住了」，不是松手后才动
+        swipeX = reduceMotion ? 0 : dx * 0.45
+    }
+
+    private func monthSwipeEnded(dx: CGFloat, dy: CGFloat, predictedX: CGFloat) {
+        let wasSwiping = swiping
+        swiping = false
+        if wasSwiping { tapQuietUntil = Date().addingTimeInterval(0.35) }
+        let flip = wasSwiping && abs(dx) > abs(dy) * Self.monthSwipeRatio && (abs(dx) > 40 || abs(predictedX) > 90)
+        guard flip else {
+            withAnimation(.snappy(duration: 0.18)) { swipeX = 0 }
+            return
+        }
+        let step = dx < 0 ? 1 : -1
+        if reduceMotion {
+            month = vm.month(byAdding: step, to: month)
+        } else {
+            // 新的一月从手指来的那一侧滑进来
+            var quiet = Transaction(); quiet.disablesAnimations = true
+            withTransaction(quiet) {
+                month = vm.month(byAdding: step, to: month)
+                swipeX = CGFloat(step) * 60
             }
-            .onEnded { value in
-                let dx = value.translation.width, dy = value.translation.height
-                let predicted = value.predictedEndTranslation.width
-                let wasSwiping = swiping
-                swiping = false
-                if wasSwiping { tapQuietUntil = Date().addingTimeInterval(0.35) }
-                let flip = wasSwiping && abs(dx) > abs(dy) * 1.2 && (abs(dx) > 40 || abs(predicted) > 90)
-                guard flip else {
-                    withAnimation(.snappy(duration: 0.18)) { swipeX = 0 }
-                    return
-                }
-                let step = dx < 0 ? 1 : -1
-                if reduceMotion {
-                    month = vm.month(byAdding: step, to: month)
-                } else {
-                    // 新的一月从手指来的那一侧滑进来
-                    var quiet = Transaction(); quiet.disablesAnimations = true
-                    withTransaction(quiet) {
-                        month = vm.month(byAdding: step, to: month)
-                        swipeX = CGFloat(step) * 60
-                    }
-                    withAnimation(.snappy(duration: 0.2)) { swipeX = 0 }
-                }
-                UISelectionFeedbackGenerator().selectionChanged()
-            }
+            withAnimation(.snappy(duration: 0.2)) { swipeX = 0 }
+        }
+        UISelectionFeedbackGenerator().selectionChanged()
     }
 
     // MARK: 这一周 / 月历（原地展开）
@@ -364,7 +362,10 @@ struct UsPondView: View {
         // 11-28 她：不要最外面的框（卡片拿掉，月历直接铺在纸上）
         monthGrid
             .offset(x: swipeX)
-            .simultaneousGesture(monthSwipe)
+            // 11-30：竖着划不再被它拦住（之前按在月历上往上划翻不到第二页）
+            .modifier(MonthSwipe(ratio: Self.monthSwipeRatio,
+                                 onChanged: monthSwipeChanged,
+                                 onEnded: monthSwipeEnded))
             .id(face)
             .transition(reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: 12)),
                                                               removal: .opacity))
@@ -1402,6 +1403,72 @@ private struct UsPageSnap: ScrollTargetBehavior {
             target.rect.origin.y = split
         } else if y < split {
             target.rect.origin.y = 0
+        }
+    }
+}
+
+/// 11-30：月历上左右划换月份，但不碰上下划。
+/// iOS 18 起 SwiftUI 的 DragGesture 放在 ScrollView 里会把竖着的划也吃掉，所以换成 UIKit 的横向 pan：
+/// 一开始就看方向，不是明显横着划（横向 > 竖向 × 1.5）就根本不开始，竖着划原样交给外面的翻页；点格子不受影响。
+/// iOS 17 没有这个问题，照旧用 DragGesture（同样的 1.5 倍判断）。
+private struct MonthSwipe: ViewModifier {
+    let ratio: CGFloat
+    let onChanged: (_ dx: CGFloat, _ dy: CGFloat) -> Void
+    let onEnded: (_ dx: CGFloat, _ dy: CGFloat, _ predictedX: CGFloat) -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.gesture(HorizontalPan(ratio: ratio, onChanged: onChanged, onEnded: onEnded))
+        } else {
+            content.simultaneousGesture(
+                DragGesture(minimumDistance: 10)
+                    .onChanged { onChanged($0.translation.width, $0.translation.height) }
+                    .onEnded { onEnded($0.translation.width, $0.translation.height, $0.predictedEndTranslation.width) }
+            )
+        }
+    }
+}
+
+@available(iOS 18.0, *)
+private struct HorizontalPan: UIGestureRecognizerRepresentable {
+    let ratio: CGFloat
+    let onChanged: (_ dx: CGFloat, _ dy: CGFloat) -> Void
+    let onEnded: (_ dx: CGFloat, _ dy: CGFloat, _ predictedX: CGFloat) -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator(ratio: ratio) }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.delegate = context.coordinator
+        pan.cancelsTouchesInView = false   // 点格子照常是点
+        return pan
+    }
+
+    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+        let t = pan.translation(in: pan.view)
+        switch pan.state {
+        case .changed:
+            onChanged(t.x, t.y)
+        case .ended, .cancelled, .failed:
+            // 跟 DragGesture 的 predictedEndTranslation 差不多：按松手时的速度再往前推一小段
+            let v = pan.velocity(in: pan.view)
+            onEnded(t.x, t.y, t.x + v.x * 0.25)
+        default:
+            break
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        let ratio: CGFloat
+        init(ratio: CGFloat) { self.ratio = ratio }
+
+        /// 只有明显横着划才开始；竖着、斜着都不开始，外面的 ScrollView 自己接
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = recognizer as? UIPanGestureRecognizer else { return true }
+            let v = pan.velocity(in: pan.view)
+            let t = pan.translation(in: pan.view)
+            let x = abs(v.x) + abs(t.x), y = abs(v.y) + abs(t.y)
+            return x > y * ratio
         }
     }
 }
