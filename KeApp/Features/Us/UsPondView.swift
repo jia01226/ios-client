@@ -95,12 +95,14 @@ struct UsPondView: View {
             GeometryReader { g in
                 let top = g.safeAreaInsets.top > 0 ? g.safeAreaInsets.top
                     : ((UIApplication.shared.connectedScenes.first as? UIWindowScene)?.keyWindow?.safeAreaInsets.top ?? 0)
-                paper.frame(height: top).offset(y: g.safeAreaInsets.top > 0 ? -top : 0)
+                // 11-30：底色换成跟聊天同一层（AppAtmosphere）后，这一条也用同一层，只露出顶上那一截
+                AppAtmosphere()
+                    .mask(alignment: .top) { Rectangle().frame(height: top) }
             }
             .allowsHitTesting(false)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(paper.ignoresSafeArea())
+        // 11-30 她选「最统一」：不再铺纸，透出底下跟聊天同一层底色（RootTabView 的 AppAtmosphere）
         .foregroundStyle(Cool.ink)
         // 137：切过来照样刷新；回前台 5 分钟内拉过就不再整页重拉（没告诉上柯的「走了」还是会再送）
         // 11-18 她：「底栏切换 tab，我们这里会有点卡」——每次切过来都整页重拉、拉回来又一样样重画。

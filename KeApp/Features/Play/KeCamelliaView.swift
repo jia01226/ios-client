@@ -258,7 +258,7 @@ struct KeSpaceView: View {
             .coordinateSpace(name: "bloom")
         }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .background(Cool.paper.ignoresSafeArea())
+        // 11-30 她选「最统一」：不再铺纸，透出底下跟聊天同一层底色（RootTabView 的 AppAtmosphere）
         .task { await refresh() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await refresh(onlyIfStale: true) } } }
         .onChange(of: dragging) { _, now in if !now, lastAngle != nil { settle() } }   // 手势被系统取消也算松手
