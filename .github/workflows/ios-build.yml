@@ -29,7 +29,7 @@ jobs:
 
     steps:
       - name: 检出源码
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: 查看云端工具版本
         run: |
@@ -155,7 +155,7 @@ jobs:
           codesign -d --entitlements - "$APP" 2>&1 | head -60
 
       - name: 上传 IPA
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: KeApp-ipa
           path: ${{ runner.temp }}/export/*.ipa

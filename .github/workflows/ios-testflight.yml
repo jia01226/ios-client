@@ -42,7 +42,7 @@ jobs:
 
     steps:
       - name: 检出源码
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: 查看云端工具版本
         run: |
@@ -170,7 +170,7 @@ jobs:
           fi
 
       - name: 归档产物
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: KeApp-testflight-ipa
           path: ${{ runner.temp }}/export/*.ipa
