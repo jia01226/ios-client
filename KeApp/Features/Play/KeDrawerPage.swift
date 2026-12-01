@@ -45,7 +45,8 @@ struct KeDrawerPage: View {
     }
     static func isLocked(_ item: RemoteDrawer.Item) -> Bool { item.visibility == "teaser" }
     static func isPixel(_ item: RemoteDrawer.Item) -> Bool { item.kind == "pixel" && PixelArt(json: item.content) != nil }
-    private var shown: [RemoteDrawer.Item] { items.filter(shelf.holds) }
+    /// 12-01：「private」的那件是柯自己留着的，抽屉里一个字都不露（预览数据里那条 PRIVATE_PAYLOAD_MUST_NOT_RENDER 以前会被画出来）
+    private var shown: [RemoteDrawer.Item] { items.filter { $0.visibility != "private" }.filter(shelf.holds) }
 
     var body: some View {
         if embedded {
@@ -120,10 +121,8 @@ struct KeDrawerPage: View {
                             .frame(maxWidth: .infinity).padding(.vertical, 30)
                     }
                     ForEach(shown) { item in card(item) }
-                    if !shown.isEmpty {
-                        Text("— 抽屉底了 —").font(Ink.song(11.5)).foregroundStyle(Ink.secondary)
-                            .frame(maxWidth: .infinity).padding(.vertical, 22)
-                    }
+                    // 12-01：「— 抽屉底了 —」是说明书式小字，去掉；底下留点空
+                    Color.clear.frame(height: 32)
     }
 
     private var header: some View {
@@ -166,10 +165,11 @@ struct KeDrawerPage: View {
 
     private var sealedHint: some View {
         HStack(spacing: 10) {
-            Image(systemName: "lock").font(.system(size: 14, weight: .light))
-            Text("最里面还有他藏着的东西，你不知道是什么。").font(Ink.song(13.5))
+            Image(systemName: "lock").font(.system(size: 13))
+            // 12-01：这是柯的话，留着；宋体藕粉字
+            Text("最里面还有他藏着的东西，你不知道是什么。").font(KeFont.title(14))
         }
-        .foregroundStyle(Ink.secondary)
+        .foregroundStyle(KeColor.accentText)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 4)
     }
@@ -187,15 +187,16 @@ struct KeDrawerPage: View {
                         Text(Self.dateLine(item)).font(Ink.latin(11.5)).foregroundStyle(Ink.secondary)
                     }
                 }
-                .notebookCard()
+                .drawerCard()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("柯画的小画\(item.title.isEmpty ? "" : "：" + item.title)，\(Self.dateLine(item))")
         } else if locked {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
-                    Image(systemName: "lock.fill").font(.system(size: 12)).foregroundStyle(Ink.meText)
-                    Text(item.title.isEmpty ? "锁着的一件" : item.title).font(Ink.song(16))
+                    Image(systemName: "lock.fill").font(.system(size: 12)).foregroundStyle(KeColor.accent)
+                    // 12-01：锁着的那件只露提示，不露标题（预览数据里 TEASER_TITLE_MUST_NOT_RENDER 以前会被画出来）
+                    Text("锁着的一件").font(Ink.song(16))
                     Spacer()
                     Text(Self.dateLine(item)).font(Ink.latin(11.5)).foregroundStyle(Ink.secondary)
                 }
@@ -203,15 +204,14 @@ struct KeDrawerPage: View {
                     Text("「\(item.teaser)」").font(Ink.song(14.5)).foregroundStyle(Ink.secondary).lineSpacing(5)
                 }
                 Button {
-                    let name = item.title.isEmpty ? item.teaser : item.title
-                    NotificationCenter.default.post(name: .tarotReadingRequest, object: "爸比，你抽屉里锁着的那个「\(name)」，能给我看看吗")
+                    let name = item.teaser.isEmpty ? "那个" : "「\(item.teaser)」那个"
+                    NotificationCenter.default.post(name: .tarotReadingRequest, object: "爸比，你抽屉里锁着的\(name)，能给我看看吗")
                 } label: {
-                    Text("去找柯要").font(Ink.song(13.5)).padding(.horizontal, 14).frame(minHeight: 34)
-                        .overlay(Capsule().stroke(Ink.line, lineWidth: 0.8))
+                    Text("去找柯要")
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(KeSecondaryButtonStyle())
             }
-            .notebookCard()
+            .drawerCard()
         } else {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
@@ -225,7 +225,7 @@ struct KeDrawerPage: View {
                 Text(item.content).font(Ink.song(16)).lineSpacing(8).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .notebookCard()
+            .drawerCard()
         }
     }
 
@@ -295,5 +295,14 @@ struct PixelArtView: View {
         }
         .aspectRatio(CGFloat(art.w) / CGFloat(art.h), contentMode: .fit)
         .accessibilityHidden(true)
+    }
+}
+
+private extension View {
+    /// 12-01：抽屉的卡片不描边，换成半透明的纸色底（日记那边的 notebookCard 别的页还在用，不动它）
+    func drawerCard() -> some View {
+        padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(KeColor.paper.opacity(0.62)))
     }
 }

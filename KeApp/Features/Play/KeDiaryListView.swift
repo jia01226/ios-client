@@ -92,10 +92,12 @@ struct KeDiaryListView: View {
 
     var body: some View {
         ZStack {
-            paper.ignoresSafeArea()
+            // 12-01 跟三个 tab 统一：底色用同一层 AppAtmosphere（淡粉），不再是「主题色」那张白纸
+            AppAtmosphere()
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                    // 12-01：月份那行不再贴顶（贴顶要垫一块纯色底，跟淡粉渐变接不上）
+                    LazyVStack(alignment: .leading, spacing: 0) {
                         header
                         tabSwitch
                         if tab == .night {
@@ -107,7 +109,13 @@ struct KeDiaryListView: View {
                         } else {
                             controls(proxy)
                             if loading && entries.isEmpty { ProgressView().frame(maxWidth: .infinity).padding(40) }
-                            if failed { Button("日记暂时没接上，点这里再试一次") { Task { await load() } }.font(Ink.song(14)).padding(.top, 20) }
+                            if failed {
+                                VStack(spacing: 14) {
+                                    Text("日记暂时没接上").font(KeFont.title(16)).foregroundStyle(KeColor.inkSoft)
+                                    Button("再试一次") { Task { await load() } }.buttonStyle(KeSecondaryButtonStyle())
+                                }
+                                .frame(maxWidth: .infinity).padding(.top, 40)
+                            }
                             if !loading && !failed && shown.isEmpty {
                                 Text(onlyLocked ? "没有锁着的了。" : (query.isEmpty ? "柯还没有写日记。" : "没搜到「\(query)」"))
                                     .font(Ink.song(14)).foregroundStyle(Ink.secondary).frame(maxWidth: .infinity).padding(.vertical, 30)
@@ -116,18 +124,25 @@ struct KeDiaryListView: View {
                                 Section {
                                     ForEach(days, id: \.0) { day, list in dayBlock(day, list).id(day) }
                                 } header: {
-                                    // 往下翻的时候这一行贴在顶上：翻到九月就显示九月
-                                    Text(Self.monthTitle(month)).font(Ink.latin(17)).tracking(1)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding(.vertical, 10)
-                                        .background(paper.opacity(0.97))
-                                        .id(month)
+                                    // 12-01：「跳到月份」并进月份标题：宋体「11 月 ▾」，点它跳到别的月
+                                    Menu {
+                                        ForEach(months, id: \.0) { m in Button(Self.monthTitle(m.0)) { withAnimation { proxy.scrollTo(m.0, anchor: .top) } } }
+                                    } label: {
+                                        HStack(spacing: 6) {
+                                            Text(Self.monthTitle(month)).font(KeFont.title(18)).fontWeight(.semibold)
+                                            Image(systemName: "chevron.down").font(.system(size: 11)).foregroundStyle(KeColor.inkSoft)
+                                        }
+                                        .foregroundStyle(KeColor.ink)
+                                        .frame(minHeight: 44)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.top, 16)
+                                    .accessibilityLabel(Self.monthTitle(month) + "，点一下跳到别的月")
+                                    .id(month)
                                 }
                             }
-                            if !entries.isEmpty {
-                                Text("— 继续往下，翻看更早的日子 —").font(Ink.song(11.5)).foregroundStyle(Ink.secondary)
-                                    .frame(maxWidth: .infinity).padding(.vertical, 26)
-                            }
+                            // 12-01：「— 继续往下，翻看更早的日子 —」是说明书式小字，去掉；底下留点空
+                            Color.clear.frame(height: 40)
                         }
                     }
                     .padding(.horizontal, 26)
@@ -220,8 +235,8 @@ struct KeDiaryListView: View {
     private var header: some View {
         ZStack {
             VStack(spacing: 0) {
-                Text("日记").font(Ink.song(20)).tracking(4)
-                Text("Diary").font(Ink.script(18)).foregroundStyle(Ink.secondary).padding(.top, -4)
+                // 12-01 二级页统一：宋体 22，不拉字距，不带英文
+                Text("日记").font(KeFont.title(22)).foregroundStyle(KeColor.ink)
             }
             HStack {
                 Button(action: onClose) { Image(systemName: "chevron.left").font(.system(size: 20, weight: .light)).frame(width: 44, height: 44, alignment: .leading) }
@@ -234,14 +249,9 @@ struct KeDiaryListView: View {
 
     private func controls(_ proxy: ScrollViewProxy) -> some View {
         VStack(spacing: 12) {
-            HStack {
-                Menu {
-                    ForEach(months, id: \.0) { m in Button(Self.monthTitle(m.0)) { withAnimation { proxy.scrollTo(m.0, anchor: .top) } } }
-                } label: {
-                    HStack(spacing: 6) { Text("跳到月份").font(Ink.song(15)); Image(systemName: "chevron.down").font(.system(size: 11)) }
-                        .foregroundStyle(Ink.primary).frame(minHeight: 44)
-                }
-                Spacer()
+            HStack(spacing: 8) {
+                searchField
+                // 「跳到月份」并进了下面的月份标题
                 if lockedCount > 0 || onlyLocked {
                     Button { onlyLocked.toggle() } label: {
                         HStack(spacing: 5) {
@@ -258,35 +268,37 @@ struct KeDiaryListView: View {
                     Image(systemName: "calendar").font(.system(size: 20, weight: .light)).frame(width: 44, height: 44)
                 }.accessibilityLabel("跳到某一天")
             }
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(Ink.secondary)
-                TextField("搜索标题或正文", text: $query).font(Ink.song(15)).submitLabel(.search)
-                if !query.isEmpty {
-                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Ink.line) }.buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 14).frame(minHeight: 42)
-            .background(Capsule().fill(Ink.primary.opacity(0.06)))
         }
-        .padding(.top, 10).padding(.bottom, 4)
+        .padding(.top, 16).padding(.bottom, 4)
+    }
+
+    /// 12-01：搜索框换成藕粉浅底圆角，不用灰色胶囊
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(KeColor.inkSoft)
+            TextField("搜标题或正文", text: $query).font(KeFont.body(15)).submitLabel(.search)
+            if !query.isEmpty {
+                Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(KeColor.inkSoft) }.buttonStyle(.plain)
+                    .accessibilityLabel("清空")
+            }
+        }
+        .padding(.horizontal, 14).frame(minHeight: 44)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(KeColor.accentSoft))
     }
 
     /// 一天一整块：左边日子只写一次；右边每篇一样高，篇与篇之间一条短线；两天之间一条通栏线
     private func dayBlock(_ day: String, _ list: [RemoteDiary]) -> some View {
         HStack(alignment: .top, spacing: 0) {
             VStack(spacing: 2) {
-                Text(Self.dayNumber(day)).font(Ink.latin(30)).monospacedDigit()
-                Text(Self.weekday(day)).font(Ink.song(12)).foregroundStyle(Ink.secondary)
+                Text(Self.dayNumber(day)).font(KeFont.number(28)).monospacedDigit().foregroundStyle(KeColor.ink)
+                Text(Self.weekday(day)).font(KeFont.body(11)).foregroundStyle(KeColor.inkSoft)
             }
             .frame(width: 54, height: Self.rowHeight, alignment: .center)
             VStack(spacing: 0) {
-                ForEach(Array(list.enumerated()), id: \.element.id) { i, e in
-                    if i > 0 { Rectangle().fill(Ink.line.opacity(0.4)).frame(height: 0.5).padding(.leading, 14) }
-                    row(e)
-                }
+                // 12-01：篇与篇、天与天之间不画线，靠行高分开
+                ForEach(list) { e in row(e) }
             }
         }
-        .overlay(alignment: .bottom) { Rectangle().fill(Ink.line.opacity(0.7)).frame(height: 0.7) }
     }
 
     private func row(_ e: RemoteDiary) -> some View {
@@ -297,17 +309,16 @@ struct KeDiaryListView: View {
                     HStack(spacing: 6) {
                         if locked { Image(systemName: "lock.fill").font(.system(size: 11)).foregroundStyle(Ink.meText) }
                         else if opened { Image(systemName: "lock.open").font(.system(size: 11)).foregroundStyle(Ink.secondary) }
-                        Text(e.title.isEmpty ? "这一页" : e.title).font(Ink.song(17)).lineLimit(1)
-                            .foregroundStyle(locked ? Ink.secondary : Ink.primary)
+                        Text(e.title.isEmpty ? "这一页" : e.title).font(KeFont.title(17)).lineLimit(1)
+                            .foregroundStyle(locked ? KeColor.inkSoft : KeColor.ink)
                     }
                     HStack(spacing: 6) {
-                        Text("\(Self.time(e.created_at)) · 柯记的").font(Ink.latin(12)).foregroundStyle(Ink.secondary)
+                        Text("\(Self.time(e.created_at)) · 柯记的").font(KeFont.body(12)).foregroundStyle(KeColor.inkSoft)
                         if locked { tag("锁着", fg: Ink.meText, bg: Ink.meFill) }
                         else if opened { tag("解锁了", fg: Ink.keText, bg: Ink.keFill) }
                     }
                 }
                 Spacer(minLength: 6)
-                Image(systemName: "chevron.right").font(.system(size: 13, weight: .light)).foregroundStyle(Ink.secondary)
             }
             .padding(.leading, 14)
             .frame(height: Self.rowHeight)
@@ -372,7 +383,9 @@ struct KeDiaryListView: View {
     static func monthTitle(_ ym: String) -> String {
         let p = ym.split(separator: "-")
         guard p.count >= 2, let m = Int(p[1]) else { return ym }
-        return "\(p[0])年\(m)月"
+        // 12-01：今年只写「11 月」，别的年份才带年（跟「我们」页一样）
+        let thisYear = String(Calendar.current.component(.year, from: .now))
+        return p[0] == thisYear ? "\(m) 月" : "\(p[0]) 年 \(m) 月"
     }
     static func dayNumber(_ day: String) -> String { String(day.suffix(2)) }
     static func weekday(_ day: String) -> String {
@@ -480,29 +493,34 @@ struct FavoritesPane: View {
 
     var body: some View {
         LazyVStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 16) {
-                Text(items.isEmpty ? "" : "\(items.count) 段").font(Ink.song(12)).foregroundStyle(Ink.secondary)
-                Spacer()
+            // 12-01：右上角两个小字按钮 → 标签下面两个次按钮（藕粉细描边）
+            HStack(spacing: 12) {
                 Button { Task { await autoToday() } } label: {
-                    Label(autoRunning ? "柯在挑…" : "一键收藏今天", systemImage: "sparkles").font(Ink.song(13.5))
+                    Label(autoRunning ? "柯在挑…" : "一键收藏今天", systemImage: "sparkles")
                 }
+                .buttonStyle(KeSecondaryButtonStyle())
                 .disabled(autoRunning)
                 .accessibilityIdentifier("favorites-auto-today")
                 Button { making = true } label: {
-                    Label("收藏一段", systemImage: "plus").font(Ink.song(13.5))
+                    Label("收藏一段", systemImage: "plus")
                 }
+                .buttonStyle(KeSecondaryButtonStyle())
                 .accessibilityIdentifier("favorites-new")
+                Spacer(minLength: 0)
+                Text(items.isEmpty ? "" : "\(items.count) 段").font(KeFont.body(12)).foregroundStyle(KeColor.inkSoft)
             }
-            .foregroundStyle(Ink.accent)
-            .padding(.vertical, 12)
+            .padding(.vertical, 16)
             if let autoLine {
                 Text(autoLine).font(Ink.song(12.5)).foregroundStyle(Ink.secondary)
                     .padding(.bottom, 8)
             }
             if loading && items.isEmpty { ProgressView().frame(maxWidth: .infinity).padding(40) }
             if failed {
-                Button("收藏暂时没接上，点这里再试一次") { Task { await load() } }
-                    .font(Ink.song(14)).padding(.top, 20)
+                VStack(spacing: 14) {
+                    Text("收藏暂时没接上").font(KeFont.title(16)).foregroundStyle(KeColor.inkSoft)
+                    Button("再试一次") { Task { await load() } }.buttonStyle(KeSecondaryButtonStyle())
+                }
+                .frame(maxWidth: .infinity).padding(.top, 120)
             }
             if !loading && !failed && items.isEmpty {
                 Text("还没有收藏。点「一键收藏今天」让柯把今天的聊天分段收好，或者点「收藏一段」自己挑开头结尾。")

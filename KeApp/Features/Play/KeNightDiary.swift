@@ -593,11 +593,13 @@ struct NightPane: View {
         Button(action: action) {
             Text(text).font(Ink.song(14)).lineLimit(1)
                 .padding(.horizontal, 14).frame(minWidth: 44, minHeight: 44)
-                .background(Capsule().fill(on ? Ink.keFill : Ink.primary.opacity(0.05)).padding(.vertical, 5))
+                // 12-01：选中藕粉浅底 + 藕粉字（原来是淡蓝，不在规范里）；没选中只有淡墨字
+                .background(Capsule().fill(on ? KeColor.accentSoft : Color.clear).padding(.vertical, 6))
+                .fontWeight(on ? .semibold : .regular)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(on ? Ink.keText : Ink.secondary)
+        .foregroundStyle(on ? KeColor.accentText : KeColor.inkSoft)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
@@ -626,8 +628,8 @@ struct NightPane: View {
     @ViewBuilder private var footer: some View {
         if !store.entries.isEmpty {
             if store.reachedEnd {
-                Text("— 再往前就没有了 —").font(Ink.song(11.5)).foregroundStyle(Ink.secondary)
-                    .frame(maxWidth: .infinity).padding(.vertical, 26)
+                // 12-01：「— 再往前就没有了 —」是说明书式小字，去掉；底下留点空
+                Color.clear.frame(height: 40)
             } else {
                 Button { Task { await store.loadMore() } } label: {
                     HStack(spacing: 8) {
@@ -649,20 +651,17 @@ struct NightPane: View {
     private func dayBlock(_ day: String, _ list: [RemoteNight]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(KeDiaryListView.dayNumber(day)).font(Ink.latin(30)).monospacedDigit()
-                Text(NightText.dayLine(day)).font(Ink.song(12.5)).foregroundStyle(Ink.secondary)
+                Text(KeDiaryListView.dayNumber(day)).font(KeFont.number(28)).monospacedDigit()
+                Text(NightText.dayLine(day)).font(KeFont.body(12)).foregroundStyle(KeColor.inkSoft)
             }
             .padding(.top, 16)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(NightText.spokenDay(day))
             .accessibilityAddTraits(.isHeader)
-            ForEach(Array(list.enumerated()), id: \.element.id) { i, e in
-                if i > 0 { Rectangle().fill(Ink.line.opacity(0.4)).frame(height: 0.5).padding(.leading, NightEntryRow.indent) }
-                row(e)
-            }
+            // 12-01：条与条、天与天之间不画线，靠留白分开
+            ForEach(list) { e in row(e) }
         }
-        .padding(.bottom, 6)
-        .overlay(alignment: .bottom) { Rectangle().fill(Ink.line.opacity(0.7)).frame(height: 0.7) }
+        .padding(.bottom, 12)
     }
 
     private func row(_ e: RemoteNight) -> some View {
@@ -782,10 +781,7 @@ private struct NightEntryRow: View {
                 }
             }
             Spacer(minLength: 6)
-            Image(systemName: "chevron.down").font(.system(size: 12, weight: .light)).foregroundStyle(Ink.secondary)
-                .rotationEffect(.degrees(expanded ? 180 : 0))
-                .frame(height: 20)
-                .accessibilityHidden(true)
+            // 12-01：每条右边的下拉箭头去掉（点整条照样展开 / 收起）
         }
         .padding(.vertical, 12)
         .frame(minHeight: 60, alignment: .top)
