@@ -36,9 +36,10 @@ struct UsPondView: View {
     @State private var poopDay = Date.now
     @State private var editingPoop: PoopLog?
     @State private var month = Calendar.current.dateInterval(of: .month, for: .now)?.start ?? .now
-    /// 12-03 她：「日期变了，数字跟着跳着变」——记着上次给她看的天数；今天第一次打开先摆上次那个数，再跳到今天的
-    @AppStorage("us.hero.lastNumber") private var heroLastNumber = ""
-    @State private var heroHopFrom: String?
+    /// 12-03 她：「滑动计数」「每天只滑一次」「切到别的也滑」——记着今天滑过没有；换纪念日那一下也滑
+    @AppStorage("us.hero.rolledDay") private var heroRolledDay = ""
+    @State private var heroRolling = false
+    @State private var heroRollTick = 0
     /// 11-25 她：「翻月有点卡，还容易误触到具体日子」——月历跟着手指走；在滑就不算点格子
     @State private var swipeX: CGFloat = 0
     @State private var swiping = false
@@ -164,13 +165,11 @@ struct UsPondView: View {
                         // 11-17 她：「天数是滚轮滑动，改成往上滑」——一格窗口里，旧的数字往上滚出去、新的从下面滚上来
                         ZStack(alignment: .bottomLeading) {
                             HStack(alignment: .lastTextBaseline, spacing: 6) {
-                                let shown = (a.id == "together" ? heroHopFrom : nil) ?? n.number
-                                Text(shown).font(n.number == "今天" ? KeFont.title(36, .largeTitle) : KeFont.number(56))
-                                    .foregroundStyle(Cool.number).lineLimit(1).minimumScaleFactor(0.6)
-                                    .monospacedDigit()
-                                    // 变了的那几位往上一跳、落下来是新的数，没变的那位不动
-                                    .contentTransition(reduceMotion ? .identity : .numericText(countsDown: false))
-                                    .animation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.55), value: shown)
+                                OdometerNumber(text: n.number,
+                                               font: n.number == "今天" ? KeFont.title(36, .largeTitle) : KeFont.number(56),
+                                               color: Cool.number, animate: heroRolling && !reduceMotion)
+                                    .lineLimit(1).minimumScaleFactor(0.6)
+                                    .id("odometer-\(a.id)-\(heroRollTick)")
                                 Text(n.unit).font(KeFont.title(22)).foregroundStyle(Cool.ink)
                             }
                             .id("number-" + a.id)
@@ -207,21 +206,20 @@ struct UsPondView: View {
         .sensoryFeedback(.selection, trigger: heroID)
         // 小鱼轻轻浮着；系统开了「减弱动态效果」就不动
         .onAppear {
-            heroHop()
+            heroRollIfNewDay()
             guard !reduceMotion, !floating else { return }
             floating = true
         }
-        .onChange(of: scenePhase) { _, phase in if phase == .active { heroHop() } }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { heroRollIfNewDay() } }
     }
 
-    /// 12-03：在一起的天数跟上次给她看的不一样（过了零点、隔天第一次打开），先摆旧数，半秒后跳到今天的
-    private func heroHop() {
-        guard let a = vm.anniversaries.first(where: { $0.id == "together" }) else { return }
-        let now = numbers(a).number
-        defer { heroLastNumber = now }
-        guard !reduceMotion, !heroLastNumber.isEmpty, heroLastNumber != now, heroHopFrom == nil else { return }
-        heroHopFrom = heroLastNumber
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { heroHopFrom = nil }
+    /// 12-03：今天第一次看到页首（打开、或者过了零点回到前台），天数从 0 滑一次；同一天再进来就静着
+    private func heroRollIfNewDay() {
+        let today = HomeReminderCoordinator.dayKey(.now)
+        guard heroRolledDay != today else { return }
+        heroRolledDay = today
+        heroRolling = true
+        heroRollTick += 1
     }
 
     /// 11-17 她：「左滑卡卡的」「改成往上滑」——手指划的时候什么都不跟着动（以前整块跟手走、每帧重排，就卡），
@@ -238,8 +236,9 @@ struct UsPondView: View {
 
     private var rollTransition: AnyTransition {
         guard !reduceMotion else { return .opacity }
+        // 12-03：新的那个数自己从 0 滑上来（OdometerNumber），这里只让它淡进来，旧的照旧滚出去，不叠两层动
         return .asymmetric(
-            insertion: .move(edge: rollingUp ? .bottom : .top).combined(with: .opacity),
+            insertion: .opacity,
             removal: .move(edge: rollingUp ? .top : .bottom).combined(with: .opacity)
         )
     }
@@ -251,6 +250,7 @@ struct UsPondView: View {
         let index = list.firstIndex { $0.id == heroID } ?? 0
         let next = list[(index + step + list.count) % list.count]
         guard next.id != heroID else { return }
+        heroRolling = true   // 12-03 她：切到别的也滑
         guard !reduceMotion else { heroID = next.id; return }
         // 先把方向定下来、画一遍，旧数字才知道该往哪边滚出去；下一拍再换
         rollingUp = step > 0
@@ -955,7 +955,7 @@ struct UsPondView: View {
                 Section {
                     ForEach(vm.anniversaries) { a in
                         let n = numbers(a)
-                        Button { heroID = a.id; choosingAnniversary = false } label: {
+                        Button { heroRolling = true; heroID = a.id; choosingAnniversary = false } label: {
                             HStack {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(Self.shortName(a)).font(Ink.song(17))
