@@ -1163,7 +1163,8 @@ struct MedsPage: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("今天的药格").font(KeFont.body(18, .semibold)).foregroundStyle(KeColor.ink)
                 Spacer()
-                Text("\(done) / \(slots.count) 格吃了").font(KeFont.body(13)).foregroundStyle(KeColor.inkSoft)
+                // 12-03 她点头：小圆环，每打一个勾补一段，全吃完合拢、轻轻一跳
+                MedDoneRing(done: done, total: slots.count)
             }
             HStack(spacing: 8) {
                 ForEach(slots, id: \.name) { slot in
@@ -1421,5 +1422,48 @@ struct FlowLayout: Layout {
             v.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(s))
             x += s.width + spacing; row = max(row, s.height)
         }
+    }
+}
+
+
+// MARK: - 药盒的小圆环（12-03）
+
+/// 今天吃了几格：圆环顺时针补一段，中间写「1/3」；全吃完合拢，轻轻一跳。系统开了「减弱动态效果」就直接画好，不动。
+struct MedDoneRing: View {
+    let done: Int
+    let total: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var fraction: CGFloat { total > 0 ? CGFloat(min(done, total)) / CGFloat(total) : 0 }
+    private var full: Bool { total > 0 && done >= total }
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(KeColor.line, lineWidth: 4)
+            Circle()
+                .trim(from: 0, to: fraction)
+                .stroke(KeColor.accent, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .animation(reduceMotion ? nil : .spring(response: 0.6, dampingFraction: 0.7), value: fraction)
+            Text("\(done)/\(total)")
+                .font(KeFont.number(13, .footnote)).monospacedDigit()
+                .foregroundStyle(KeColor.ink)
+                .contentTransition(reduceMotion ? .identity : .numericText(value: Double(done)))
+                .animation(reduceMotion ? nil : .snappy, value: done)
+        }
+        .frame(width: 44, height: 44)
+        .keyframeAnimator(initialValue: CGFloat(1), trigger: full) { view, scale in
+            view.scaleEffect(scale)
+        } keyframes: { _ in
+            // 等圆环补满（约 0.45 秒）再跳；没满、或者开了减弱动态效果，峰值就是 1，等于不动
+            let bump: CGFloat = full && !reduceMotion ? 1.15 : 1
+            KeyframeTrack {
+                CubicKeyframe(1, duration: 0.45)
+                SpringKeyframe(bump, duration: 0.18)
+                SpringKeyframe(1, duration: 0.3, spring: .bouncy)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("今天的药吃了 \(done) 格，一共 \(total) 格")
     }
 }

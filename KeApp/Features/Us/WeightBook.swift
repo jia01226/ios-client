@@ -55,6 +55,9 @@ struct WeightPanel: View {
     @Binding var day: Date
     let onEdit: (WeightEntry) -> Void
     @State private var picked: Date?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 12-03 她点头：折线自己画出来——0 到 1，从左往右露出来
+    @State private var drawn: CGFloat = 0
 
     private struct Point: Identifiable { let entry: WeightEntry; let date: Date; var id: String { entry.day } }
 
@@ -145,10 +148,18 @@ struct WeightPanel: View {
                     .foregroundStyle(KeColor.accent)
                     .symbolSize(24)
             }
-            if let selected {
-                RuleMark(x: .value("日子", selected.date, unit: .day))
+            // 12-03：手指按着拖的时候，竖线跟着手指走；松手才落回最近那天
+            if let picked {
+                RuleMark(x: .value("日子", picked))
                     .foregroundStyle(KeColor.line)
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            }
+            if let selected {
+                if picked == nil {
+                    RuleMark(x: .value("日子", selected.date, unit: .day))
+                        .foregroundStyle(KeColor.line)
+                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                }
                 PointMark(x: .value("日子", selected.date, unit: .day), y: .value("斤", selected.entry.jin))
                     .foregroundStyle(KeColor.accentText)
                     .symbolSize(90)
@@ -168,8 +179,18 @@ struct WeightPanel: View {
             // 手指落在哪儿，就挑离它最近的那一笔，日历也跟着换到那天
             guard let date, let near = pts.min(by: { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) })
             else { return }
-            if !cal.isDate(near.date, inSameDayAs: day) { day = near.date }
+            if !cal.isDate(near.date, inSameDayAs: day) {
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { day = near.date }
+            }
         }
+        // 12-03：打开、翻月的时候，折线和底下的浅粉从左往右一笔画出来
+        .chartPlotStyle { plot in
+            plot.mask(alignment: .leading) {
+                GeometryReader { g in Rectangle().frame(width: g.size.width * drawn) }
+            }
+        }
+        .onAppear { drawIn() }
+        .onChange(of: month) { _, _ in drawIn() }
         .chartXAxis {
             AxisMarks(values: [1, 8, 15, 22, 29].compactMap { cal.date(byAdding: .day, value: $0 - 1, to: start) }.filter { $0 <= end }) { value in
                 // 最右边的「29」别被挤成「…」：标签居中在那天上，不让它躲
@@ -188,6 +209,13 @@ struct WeightPanel: View {
         .frame(height: 200)
         .sensoryFeedback(.selection, trigger: day)
         .accessibilityLabel("这个月的体重折线，记了 \(pts.count) 次")
+    }
+
+    private func drawIn() {
+        guard !reduceMotion else { drawn = 1; return }
+        drawn = 0
+        // 先落到 0，下一拍再动，不然两次赋值并成一次，看不到画的过程
+        DispatchQueue.main.async { withAnimation(.easeInOut(duration: 1.1)) { drawn = 1 } }
     }
 
     private func stats(_ pts: [Point]) -> some View {
