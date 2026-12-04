@@ -33,6 +33,9 @@ struct ShiftPlan: Codable, Equatable {
         case "normal": return ShiftPlan(periods: [ShiftPeriod(startMinutes: 510, endMinutes: 720)])
         case "early": return ShiftPlan(periods: [ShiftPeriod(startMinutes: 510, endMinutes: 885)])
         case "deputy": return ShiftPlan(periods: [ShiftPeriod(startMinutes: 885, endMinutes: 1260)])
+        // 12-04 正常班：8:30–12:00、14:00–17:30 两段
+        case "regular": return ShiftPlan(periods: [ShiftPeriod(startMinutes: 510, endMinutes: 720),
+                                                   ShiftPeriod(startMinutes: 840, endMinutes: 1050)])
         default: return nil
         }
     }

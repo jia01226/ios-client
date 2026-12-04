@@ -134,6 +134,7 @@ private struct ShiftChoice: View {
         case .normal: return "sun.max"
         case .early: return "sunrise"
         case .deputy: return "person.2"
+        case .regular: return "briefcase"
         default: return "ellipsis"
         }
     }
@@ -224,8 +225,15 @@ final class UsViewModel: ObservableObject {
         self.defaults = defaults
         self.api = api
         self.shiftAPI = shiftAPI ?? api
-        shiftTemplates = ShiftTemplate.ordered(
-            defaults.data(forKey: shiftTemplatesKey).flatMap { try? JSONDecoder().decode([ShiftTemplate].self, from: $0) } ?? ShiftTemplate.initial())
+        let storedTemplates = defaults.data(forKey: shiftTemplatesKey)
+            .flatMap { try? JSONDecoder().decode([ShiftTemplate].self, from: $0) }
+        let baseTemplates = storedTemplates ?? ShiftTemplate.initial()
+        let knownKinds = Set(baseTemplates.map(\.id))
+        let missingBuiltins = ShiftTemplate.initial().filter { !knownKinds.contains($0.id) }
+        shiftTemplates = ShiftTemplate.ordered(baseTemplates + missingBuiltins)
+        if storedTemplates != nil, !missingBuiltins.isEmpty {
+            defaults.set(try? JSONEncoder().encode(shiftTemplates), forKey: shiftTemplatesKey)
+        }
         savedShiftNames = defaults.dictionary(forKey: savedShiftNamesKey) as? [String: String] ?? [:]
         if let data = defaults.data(forKey: pendingShiftsKey),
            let pending = try? JSONDecoder().decode([String: PendingShiftChange].self, from: data) {
