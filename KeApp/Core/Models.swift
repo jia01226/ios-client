@@ -37,6 +37,56 @@ struct ChatToolRun: Identifiable, Hashable, Codable, Sendable {
     var state: State { State(rawValue: status.lowercased()) ?? .unknown }
 }
 
+/// 12-04：这条怎么来的——服务器 /api/messages 给柯的每条回复带一份 `how`。
+/// 名字（模型、工具）服务器已经翻成人话，App 照着摆，不自己猜。
+struct TurnHow: Hashable, Codable, Sendable {
+    struct Step: Hashable, Codable, Sendable {
+        let name: String
+        let label: String
+        let count: Int
+    }
+
+    var model: String = ""
+    var modelLabel: String = ""
+    var tools: [Step] = []
+    /// 旧消息（部署之前的）没记工具，弹窗里写「那时还没记」
+    var toolsRecorded: Bool = false
+    var window: String = ""
+    var source: String = ""
+    var seconds: Int = 0
+
+    enum CodingKeys: String, CodingKey {
+        case model, tools, window, source, seconds
+        case modelLabel = "model_label"
+        case toolsRecorded = "tools_recorded"
+    }
+
+    init(from decoder: Decoder) throws {
+        // 每一项都可有可无：服务器少给一项也不能让整批消息解不出来
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        model = (try? c.decodeIfPresent(String.self, forKey: .model)) ?? ""
+        modelLabel = (try? c.decodeIfPresent(String.self, forKey: .modelLabel)) ?? ""
+        tools = (try? c.decodeIfPresent([Step].self, forKey: .tools)) ?? []
+        toolsRecorded = (try? c.decodeIfPresent(Bool.self, forKey: .toolsRecorded)) ?? false
+        window = (try? c.decodeIfPresent(String.self, forKey: .window)) ?? ""
+        source = (try? c.decodeIfPresent(String.self, forKey: .source)) ?? ""
+        seconds = (try? c.decodeIfPresent(Int.self, forKey: .seconds)) ?? 0
+    }
+
+    /// 一共几步（同一个工具用了两次算两步）
+    var stepCount: Int { tools.reduce(0) { $0 + max(1, $1.count) } }
+
+    /// Thinking 后面那一截：「· 2 步 · 想了 14 秒」。没用工具就不写步数，没记时间就不写秒数。
+    var headline: String {
+        var parts: [String] = []
+        if stepCount > 0 { parts.append("\(stepCount) 步") }
+        if seconds > 0 { parts.append("想了 \(seconds) 秒") }
+        return parts.map { " · " + $0 }.joined()
+    }
+
+    var isEmpty: Bool { modelLabel.isEmpty && model.isEmpty && tools.isEmpty && seconds == 0 }
+}
+
 struct Message: Identifiable, Hashable, Codable, Sendable {
     enum Sender: String, Codable, Sendable {
         case ke   // 柯
@@ -73,6 +123,9 @@ struct Message: Identifiable, Hashable, Codable, Sendable {
 
     /// 服务器脱敏后的工具轨迹。卡片单独显示，不混进柯的正文。
     var toolRuns: [ChatToolRun]? = nil
+
+    /// 12-04：这条怎么来的（模型、几步工具、想了几秒），Thinking 那一行和弹窗用
+    var how: TurnHow? = nil
 
     /// 121：服务器切好的气泡（/api/messages 和回复流最后一条 done 都会带）。有它就照它分，
     /// 本机不再自己切；旧版本缓存里没有这一项，才退回本机的切法。

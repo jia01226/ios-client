@@ -3,12 +3,15 @@ import UIKit
 
 struct ThinkingTimelineRow: View {
     @EnvironmentObject private var theme: Theme
+    /// 12-04：「 · 2 步 · 想了 14 秒」，没有就空
+    var detail: String = ""
     let onOpen: () -> Void
 
     var body: some View {
         Button(action: onOpen) {
             HStack(spacing: theme.metric.gapS) {
-                Text("Thinking")
+                (Text("Thinking") + Text(detail).font(theme.font.caption))
+                    .lineLimit(1)
                 Image(systemName: "chevron.up")
                     .font(theme.font.thinkingChevron)
             }
@@ -23,7 +26,7 @@ struct ThinkingTimelineRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("查看思考")
+        .accessibilityLabel("查看思考" + detail.replacingOccurrences(of: " · ", with: "，"))
         .padding(.leading, theme.metric.thinkingLineGap + theme.metric.thinkingLineWidth)
         .overlay(alignment: .bottomLeading) {
             Rectangle()
@@ -209,6 +212,15 @@ struct ThinkingSheetView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: theme.metric.gapM) {
+                    if let how = message.how, !how.isEmpty {
+                        TurnHowSection(how: how)
+                        if !sections.isEmpty {
+                            Text("小心思")
+                                .font(theme.font.caption)
+                                .foregroundStyle(theme.color.textSecondary)
+                                .padding(.top, theme.metric.gapS)
+                        }
+                    }
                     ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
                         if let line, let messageID = message.serverID {
                             ThoughtSentenceList(text: section, messageID: messageID, store: .shared(line: line))
@@ -250,6 +262,61 @@ struct ThinkingSheetView: View {
                 let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
                 return trimmed.isEmpty ? nil : trimmed
             }
+    }
+}
+
+/// 12-04：Thinking 弹窗上半截「这条怎么来的」：模型、窗口、用时，他按顺序做了哪几步
+struct TurnHowSection: View {
+    @EnvironmentObject private var theme: Theme
+    let how: TurnHow
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: theme.metric.gapS) {
+            row("模型", how.modelLabel.isEmpty ? how.model : how.modelLabel)
+            row("来源", how.source)
+            row("窗口", how.window)
+            row("用时", how.seconds > 0 ? "\(how.seconds) 秒" : "")
+
+            Text(how.tools.isEmpty ? "他做了什么" : "他做了这几步")
+                .font(theme.font.caption)
+                .foregroundStyle(theme.color.textSecondary)
+                .padding(.top, theme.metric.gapS)
+
+            if how.tools.isEmpty {
+                Text(how.toolsRecorded ? "没用工具，直接说的" : "那时还没记")
+                    .font(theme.font.body)
+                    .foregroundStyle(theme.color.textPrimary)
+            } else {
+                ForEach(Array(how.tools.enumerated()), id: \.offset) { index, step in
+                    HStack(alignment: .firstTextBaseline, spacing: theme.metric.gapS) {
+                        Text("\(index + 1)")
+                            .font(theme.font.caption)
+                            .foregroundStyle(theme.color.accent)
+                            .frame(width: theme.metric.gapL, height: theme.metric.gapL)
+                            .background(Circle().fill(theme.color.accentSoft))
+                        Text(step.label + (step.count > 1 ? " ×\(step.count)" : ""))
+                            .font(theme.font.body)
+                            .foregroundStyle(theme.color.textPrimary)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func row(_ name: String, _ value: String) -> some View {
+        if !value.isEmpty {
+            HStack(alignment: .firstTextBaseline, spacing: theme.metric.gapM) {
+                Text(name)
+                    .font(theme.font.body)
+                    .foregroundStyle(theme.color.textSecondary)
+                Text(value)
+                    .font(theme.font.body)
+                    .foregroundStyle(theme.color.textPrimary)
+            }
+        }
     }
 }
 

@@ -336,6 +336,8 @@ private struct RemoteMessage: Decodable {
     let sceneMode: String?
     let attachments: [ChatAttachment]?
     let toolRuns: [ChatToolRun]?
+    /// 12-04：这条怎么来的；旧服务器不给就是 nil
+    let how: TurnHow?
     /// 121：柯的消息由服务器切好的气泡；她的消息没有这一项
     let segments: RemoteSegments?
     /// 137：她那句发的时候带的 clientID（服务器没给、给了空字符串都当没有）。
@@ -352,6 +354,25 @@ private struct RemoteMessage: Decodable {
         case sceneMode = "scene_mode"
         case attachments
         case toolRuns = "tool_runs"
+        case how
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(Int.self, forKey: .id)
+        author = try c.decode(String.self, forKey: .author)
+        content = try c.decode(String.self, forKey: .content)
+        createdAt = try c.decode(String.self, forKey: .createdAt)
+        thinkSummary = try c.decodeIfPresent(String.self, forKey: .thinkSummary)
+        thoughtNote = try c.decodeIfPresent(String.self, forKey: .thoughtNote)
+        thinkSummaryRaw = try c.decodeIfPresent(String.self, forKey: .thinkSummaryRaw)
+        sceneMode = try c.decodeIfPresent(String.self, forKey: .sceneMode)
+        attachments = try c.decodeIfPresent([ChatAttachment].self, forKey: .attachments)
+        toolRuns = try c.decodeIfPresent([ChatToolRun].self, forKey: .toolRuns)
+        segments = try c.decodeIfPresent(RemoteSegments.self, forKey: .segments)
+        clientMsgID = try c.decodeIfPresent(String.self, forKey: .clientMsgID)
+        // 12-04：「这条怎么来的」坏了也只丢这一项，不连累整条消息
+        how = try? c.decodeIfPresent(TurnHow.self, forKey: .how)
     }
 
     func appMessage() -> Message {
@@ -374,6 +395,7 @@ private struct RemoteMessage: Decodable {
             deliveryState: .sent
         )
         if author == "user", let clientID = clientMsgID?.nilIfBlank { message.clientID = clientID }
+        if author != "user", let how, !how.isEmpty { message.how = how }
         return message
     }
 }

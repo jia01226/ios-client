@@ -175,8 +175,11 @@ struct ChatTimelineItem: Identifiable, Equatable {
               lhs.isPinned == rhs.isPinned,
               lhs.part == rhs.part else { return false }
         switch lhs.kind {
-        case .date, .gap, .thinking:
-            // 日期按天、空白按分钟都在 kind 里；Thinking 这一行只是个入口，内容在弹窗里现读
+        case .thinking:
+            // Thinking 这一行内容在弹窗里现读；12-04 起这一行后面写「几步 · 想了几秒」，服务器那份到了要重画
+            return lhs.message.how?.headline == rhs.message.how?.headline
+        case .date, .gap:
+            // 日期按天、空白按分钟都在 kind 里
             return true
         case .tool:
             return lhs.toolRun == rhs.toolRun
@@ -321,7 +324,9 @@ struct ChatTimelineItem: Identifiable, Equatable {
     }
 
     private static func hasThinking(_ message: Message) -> Bool {
-        [message.thoughtSummary, message.thoughtNote].contains { value in
+        // 12-04：没写小心思、但服务器记了这条怎么来的，也给一行 Thinking（点开看模型和步骤）
+        if let how = message.how, !how.isEmpty { return true }
+        return [message.thoughtSummary, message.thoughtNote].contains { value in
             guard let value else { return false }
             return !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
@@ -1282,7 +1287,7 @@ final class ChatCollectionTimelineController: UIViewController,
             ChatGapRow(minutes: minutes)
                 .environmentObject(Theme.shared)
         case .thinking:
-            ThinkingTimelineRow { [weak self] in
+            ThinkingTimelineRow(detail: item.message.how?.headline ?? "") { [weak self] in
                 self?.onThinkingOpen(item.messageID)
             }
             .environmentObject(Theme.shared)
