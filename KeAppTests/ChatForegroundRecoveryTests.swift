@@ -163,6 +163,31 @@ final class ChatForegroundRecoveryTests: XCTestCase {
         server.streams[0].finish(); await first.value
     }
 
+    func testFollowUpWhileWaitingStaysBeforeReplyAfterHistoryRefresh() async {
+        let server = ReplyServer(); let vm = await model(server)
+        let first = await start(vm, server, receipt: false)
+        server.receive([.receipt(userMessageID: 100, jobID: "job-1", bedroom: nil)])
+        await wait { vm.messages.first?.serverID == 100 }
+        let next = Task { await vm.send("再补一句", reduceMotion: true) }
+        await wait { server.streams.count == 2 }
+        server.receive([.receipt(userMessageID: 101, jobID: nil, bedroom: nil)], at: 1)
+        await next.value
+        XCTAssertEqual(vm.messages.map(\.sender), [.me, .me, .ke])
+        let stableIDs = vm.messages.map(\.id)
+        let t = Date.now
+        server.history = [
+            Message(id: "server-100", serverID: 100, clientID: server.clientIDs[0], sender: .me, text: "测试一句", time: t),
+            Message(id: "server-101", serverID: 101, clientID: server.clientIDs[1], sender: .me, text: "再补一句", time: t.addingTimeInterval(1)),
+            Message(id: "server-102", serverID: 102, sender: .ke, text: "完整回复", time: t.addingTimeInterval(5))
+        ]
+        server.receive([.text("完整回复"), .completed(assistantMessageID: 102, bedroom: nil, status: "done", error: nil, retryable: false, retryScheduled: false)])
+        server.streams[0].finish()
+        await first.value
+        XCTAssertEqual(vm.messages.map(\.id), stableIDs)
+        XCTAssertEqual(vm.messages.map(\.sender), [.me, .me, .ke])
+        XCTAssertEqual(vm.messages.last?.text, "完整回复")
+    }
+
     /// 125：默认不给后台时间——下面那些「回前台接回」的用例讲的都是 App 被挂起、流冻住以后；
     /// 不注入的话真机上跑测试会拿到真的后台时间，回前台就不重接了。
     private func model(_ server: ReplyServer, keepAlive: FakeKeepAlive? = nil) async -> ChatViewModel {

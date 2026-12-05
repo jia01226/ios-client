@@ -195,3 +195,40 @@ final class CompanionInteractionTests: XCTestCase {
         attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
     }
 }
+
+final class UsMotionReviewTests: XCTestCase {
+    func testCalendarFirstThenAgendaRevealsAndSurvivesTabSwitch() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-preview-us", "-ui-test-scroll-control", "-ui-test-companion", "-ui-test-many-events"]
+        app.launch()
+        let scroll = app.scrollViews["us-shift-scroll"]
+        XCTAssertTrue(scroll.waitForExistence(timeout: 8))
+        let upcoming = app.descendants(matching: .any)["us-upcoming"]
+        XCTAssertFalse(upcoming.isHittable, "首屏不应露出待办")
+        capture("us-calendar-only")
+        let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.80))
+        let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        capture("us-agenda-revealing")
+        scroll.swipeUp(velocity: .fast)
+        let title = "\(Calendar.current.component(.month, from: .now)) 月概览"
+        XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts[title].isHittable)
+        capture("us-agenda-revealed")
+        app.buttons["tab-ke"].tap()
+        app.buttons["tab-us"].tap()
+        XCTAssertTrue(scroll.waitForExistence(timeout: 3))
+        scroll.swipeUp(velocity: .fast)
+        XCTAssertTrue(app.staticTexts[title].isHittable)
+        scroll.swipeDown(velocity: .fast)
+        XCTAssertTrue(app.buttons["calendar-face-shift"].isHittable)
+        capture("us-calendar-return")
+    }
+
+    private func capture(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}

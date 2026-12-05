@@ -60,17 +60,8 @@ struct UsPondView: View {
     @AppStorage("us.hero.anniversary") private var heroID = "together"
     /// 126：底栏浮在页面上，滚到最底时让出它那一截
     @Environment(\.floatingDockInset) private var dockInset
-    /// 11-30：排班那面分两页——第一页页首 + 月历，第二页接下来 + 概览；翻到哪页
-    @State private var usPage: UsPage? = .calendar
-    /// 第一页的高度（= 底栏以上一整屏），翻页吸附就吸在这个位置
-    @State private var pageHeight: CGFloat = 0
-    /// 第二页正在屏幕上：提醒卡一张张淡入、概览数字从 0 滚上去
-    @State private var agendaOnScreen = false
-    @State private var overviewRevealed = false
-    /// 提醒卡多于 4 张时，点「还有 N 件」才全部展开
+    /// 提醒多于四条时按需展开；不再为短内容撑出整屏空白。
     @State private var agendaExpanded = false
-    /// 翻页吸附记着「上一次停在哪」，下一次划就拿它判断往哪边翻（不靠速度的正负）
-    @State private var pageSnapMemory = UsPageSnapMemory()
 
     private var paper: Color { Cool.paper }
 
@@ -90,9 +81,9 @@ struct UsPondView: View {
         // 11-17 她：「日历占满空间了，不要再往下了，直接做里面的回滚」——整页不滚，
         // 天数和月历钉住，只有下面的日程在自己那一块里上下滑
         // 11-28 她给的新样子（图例、彩色班次、接下来、本月概览）一屏放不下：整页一起往下滑
-        // 11-30 她：排班那面改成两页翻页（往下划一次整页到第二页，往上划一次回来）；体重、出恭两面照旧整页滚
+        // 12-05：首屏只显示页首和日历；上滑时待办按滚动进度渐显，内容顶对齐，不延迟、不居中。
         Group {
-            if face == .shift { shiftPages } else { classicScroll }
+            if face == .shift { shiftScroll } else { classicScroll }
         }
         // 往上滑时字不要钻到时间、电量那一条底下。
         // 11-30：原来是在顶上盖一条纸色，换成同一层底色后那一条量错了位置，把页首压住了一截。
@@ -363,7 +354,7 @@ struct UsPondView: View {
         return head.trimmingCharacters(in: .whitespaces.union(.punctuationCharacters))
     }
 
-    // MARK: 页首 + 月历（两种排法共用）
+    // MARK: 页首 + 月历
 
     @ViewBuilder private var heroAndCalendar: some View {
         // 10-31 她：最上面不要标题。右上那枚月牙是 RootTabView 画的，页面从它下面起
@@ -411,79 +402,33 @@ struct UsPondView: View {
         .scrollIndicators(.hidden)
     }
 
-    // MARK: 11-30 排班那面：两页翻页
+    // MARK: 首屏日历，上滑时待办跟随滚动位置渐显
 
-    /// 翻页时离开的那页淡出、进来的那页淡入并轻轻上浮；慢、柔、不弹
-    private static let pageFade = ScrollTransitionConfiguration.animated(.easeInOut(duration: 0.6)).threshold(.visible(0.6))
+    private var shiftScroll: some View {
+        GeometryReader { viewport in
+            let height = viewport.size.height
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 0) { heroAndCalendar }
+                        .padding(.horizontal, 28)
+                        .padding(.top, 8)
+                        .padding(.bottom, dockInset)
+                        .frame(maxWidth: .infinity, minHeight: height, alignment: .topLeading)
 
-    private var shiftPages: some View {
-        let still = reduceMotion
-        return ScrollView {
-            VStack(spacing: 0) {
-                // 第一页：页首 + 月历，正好一屏（底栏以上）
-                VStack(alignment: .leading, spacing: 0) { heroAndCalendar }
-                    .padding(.horizontal, 28)
-                    .padding(.top, 8)
-                    .padding(.bottom, dockInset)
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-                    .containerRelativeFrame(.vertical, alignment: .top)
-                    .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { pageHeight = $0 }
-                    .id(UsPage.calendar)
-                    .scrollTransition(still ? .identity : Self.pageFade) { [still] content, phase in
-                        content
-                            .opacity(still || phase.isIdentity ? 1 : 0)
-                            .offset(y: still ? 0 : phase.value * 12)
+                    VStack(alignment: .leading, spacing: 28) {
+                        upcomingSection(viewportHeight: height)
+                        monthOverview
                     }
-                // 第二页：接下来 + 概览，在这一屏里上下居中；展开全部后可以变长、照常往下滚
-                VStack(alignment: .leading, spacing: 40) {
-                    upcomingSection
-                    monthOverview
-                }
-                // 11-30 她：概览不要被撑满——这一组只按内容自己的高度，再整组在第二页里上下居中
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 28)
-                .padding(.vertical, 24)
-                .padding(.bottom, dockInset)
-                .frame(maxWidth: .infinity, minHeight: pageHeight > 0 ? pageHeight : nil)
-                .id(UsPage.agenda)
-                .scrollTransition(still || agendaExpanded ? .identity : Self.pageFade) { [still] content, phase in
-                    content
-                        .opacity(still || phase.isIdentity ? 1 : 0)
-                        .offset(y: still ? 0 : phase.value * 12)
-                }
-            }
-            .scrollTargetLayout()
-        }
-        .scrollIndicators(.hidden)
-        .scrollTargetBehavior(UsPageSnap(split: pageHeight, memory: pageSnapMemory))
-        // 从体重 / 出恭切回来是一张新的滚动区，从第一页开始
-        .onAppear { pageSnapMemory.settled = 0 }
-        .scrollPosition(id: $usPage)
-        .onChange(of: usPage) { _, page in pageChanged(page) }
-    }
+                    .padding(.horizontal, 28)
+                    .padding(.top, 24)
+                    .padding(.bottom, 24 + dockInset)
+                    .frame(maxWidth: .infinity, minHeight: height, alignment: .topLeading)
 
-    private func pageChanged(_ page: UsPage?) {
-        let onAgenda = page == .agenda
-        guard onAgenda != agendaOnScreen else { return }
-        if reduceMotion {
-            agendaOnScreen = onAgenda
-            overviewRevealed = true
-            return
-        }
-        if onAgenda {
-            agendaOnScreen = true   // 卡片各自带错开的延迟淡入（见 upcomingSection）
-            // 11-30：翻到第二页才让概览的数字从 0 滚到真实的数
-            withAnimation(.easeOut(duration: 1.2).delay(0.35)) { overviewRevealed = true }
-        } else {
-            // 回到第一页：等第二页淡出完了再悄悄归零，下次翻过去还能再浮一次、再滚一次
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
-                guard usPage != .agenda else { return }
-                var quiet = Transaction(); quiet.disablesAnimations = true
-                withTransaction(quiet) {
-                    agendaOnScreen = false
-                    overviewRevealed = false
                 }
             }
+            .coordinateSpace(name: "us-shift-viewport")
+            .scrollIndicators(.hidden)
+            .accessibilityIdentifier("us-shift-scroll")
         }
     }
 
@@ -491,7 +436,7 @@ struct UsPondView: View {
 
     /// 1116 她：「提醒在下面，就是多几行，比如预约几号去哪里看医生挂号」。
     /// 只列今天起最近的 6 条，按时间排；点一行还是打开那天的面板。
-    private var upcomingSection: some View {
+    private func upcomingSection(viewportHeight: CGFloat) -> some View {
         let upcoming = Array(
             events.events
                 .filter { $0.start >= Calendar.current.startOfDay(for: .now) }
@@ -514,15 +459,15 @@ struct UsPondView: View {
                 // 11-30：一屏放不下时最多 4 张，多的点「还有 N 件」再展开
                 let shown = agendaExpanded ? upcoming : Array(upcoming.prefix(4))
                 let hidden = count - shown.count
-                let calm = reduceMotion || agendaOnScreen
                 VStack(spacing: 10) {
                     ForEach(Array(shown.enumerated()), id: \.element.id) { index, event in
                         upcomingCard(event)
-                            // 翻到第二页时一张张错开淡入、轻轻上浮；减弱动态效果时直接显示
-                            .opacity(calm ? 1 : 0)
-                            .offset(y: calm ? 0 : 16)
-                            .animation(reduceMotion ? nil : .easeOut(duration: 0.6).delay(0.2 + Double(min(index, 4)) * 0.12),
-                                       value: agendaOnScreen)
+                            .modifier(UsTodoCardReveal(
+                                viewportHeight: viewportHeight,
+                                bottomInset: dockInset,
+                                index: index,
+                                reduceMotion: reduceMotion
+                            ))
                     }
                     if hidden > 0 {
                         Button {
@@ -697,8 +642,7 @@ struct UsPondView: View {
         }
     }
     private func overviewCell(_ title: String, _ number: Int, _ unit: String, _ foot: String, tint: Color) -> some View {
-        // 还没滑到时写 0，滑到了滚到真实的数；减弱动态效果时直接写真实的数
-        let shown = overviewRevealed || reduceMotion ? number : 0
+        let shown = number
         return VStack(spacing: 6) {
             Text(title).font(KeFont.body(13)).foregroundStyle(Cool.secondary)
             HStack(alignment: .lastTextBaseline, spacing: 2) {
@@ -1387,44 +1331,9 @@ enum Cool {
     }
 }
 
-/// 11-30：排班那面的两页
-enum UsPage: Hashable { case calendar, agenda }
-
-/// 11-30：上一次停在哪（第一页 0、第二页顶 split，展开后在第二页里面就是那里）。
-/// 用 class 是为了在吸附行为里改它而不触发页面重画。
-final class UsPageSnapMemory {
-    var settled: CGFloat = 0
-}
-
-/// 11-30：两页之间整页吸附。方向不看速度的正负（模拟器里快甩时方向判断是反的），
-/// 而是比「这一下自然会停在哪」和「上一次停在哪」：比上次靠下就翻到第二页，靠上就回第一页——快甩、慢划都一样。
-/// 已经在第二页（展开后变长）里继续往下滚，不吸，照常滚。
-private struct UsPageSnap: ScrollTargetBehavior {
-    let split: CGFloat
-    let memory: UsPageSnapMemory
-    func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
-        guard split > 0 else { return }
-        let y = target.rect.minY
-        let from = memory.settled
-        let maxY = max(0, context.contentSize.height - context.containerSize.height)
-        defer { memory.settled = min(max(target.rect.minY, 0), maxY) }
-        // 在第二页或更下面，这一下也停在第二页顶以下：展开后的长页照常滚
-        if from >= split - 2 && y >= split { return }
-        let delta = y - from
-        // 几乎没动（轻点、按住不放）就吸到近的那页
-        let down = abs(delta) > 4 ? delta > 0 : y > split / 2
-        if down {
-            // 从第一页往下：不管甩多远都只到第二页顶
-            target.rect.origin.y = split
-        } else if y < split {
-            target.rect.origin.y = 0
-        }
-    }
-}
-
 /// 11-30：月历上左右划换月份，但不碰上下划。
 /// iOS 18 起 SwiftUI 的 DragGesture 放在 ScrollView 里会把竖着的划也吃掉，所以换成 UIKit 的横向 pan：
-/// 一开始就看方向，不是明显横着划（横向 > 竖向 × 1.5）就根本不开始，竖着划原样交给外面的翻页；点格子不受影响。
+/// 一开始就看方向，不是明显横着划（横向 > 竖向 × 1.5）就根本不开始，竖着划原样交给外面的滚动；点格子不受影响。
 /// iOS 17 没有这个问题，照旧用 DragGesture（同样的 1.5 倍判断）。
 private struct MonthSwipe: ViewModifier {
     let ratio: CGFloat
@@ -1492,5 +1401,34 @@ private struct HorizontalPan: UIGestureRecognizerRepresentable {
 private struct ClipTopEdgeOnly: Shape {
     func path(in rect: CGRect) -> Path {
         Path(CGRect(x: rect.minX - 1000, y: rect.minY, width: rect.width + 2000, height: rect.height + 1000))
+    }
+}
+
+/// 每张待办进入底栏上方后独立完成渐显，不会因手指停住而卡在半透明。
+private struct UsTodoCardReveal: ViewModifier {
+    let viewportHeight: CGFloat
+    let bottomInset: CGFloat
+    let index: Int
+    let reduceMotion: Bool
+    @State private var revealed = false
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: Bool.self, of: { geometry in
+                let frame = geometry.frame(in: .named("us-shift-viewport"))
+                return frame.minY < viewportHeight - bottomInset - 12 && frame.maxY > 0
+            }) { visible in
+                if visible {
+                    revealed = true
+                } else {
+                    // 屏外归位；回滑再次进入时重播，不对离开的卡片另播退场。
+                    var reset = Transaction()
+                    reset.disablesAnimations = true
+                    withTransaction(reset) { revealed = false }
+                }
+            }
+            .opacity(reduceMotion || revealed ? 1 : 0)
+            .offset(y: reduceMotion || revealed ? 0 : 10)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.38).delay(Double(min(index, 3)) * 0.06), value: revealed)
     }
 }
