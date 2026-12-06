@@ -1964,6 +1964,11 @@ final class ChatViewModel: ObservableObject {
                                 $0.segments = landed.segments
                                 $0.isStreaming = false
                                 $0.deliveryState = .sent
+                                // 12-06：秒数接着刚才跳到的那个数，不退回空的；服务器那份到了会换上
+                                if $0.how == nil {
+                                    $0.how = TurnHow(localSeconds: max(0, Int(Date().timeIntervalSince($0.time))),
+                                                     toolRuns: $0.toolRuns ?? [])
+                                }
                             }
                             if let completed = messages.first(where: { $0.id == assistantLocalID }) {
                                 // 1116：已经边写边摆出来了，就不再隐藏后一个个冒一遍

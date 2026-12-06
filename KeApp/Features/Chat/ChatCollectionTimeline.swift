@@ -177,7 +177,10 @@ struct ChatTimelineItem: Identifiable, Equatable {
         switch lhs.kind {
         case .thinking:
             // Thinking 这一行内容在弹窗里现读；12-04 起这一行后面写「几步 · 想了几秒」，服务器那份到了要重画
+            // 12-06：还在想的时候那一行自己每秒跳；在想 / 想完、多用了一次工具，要重画
             return lhs.message.how?.headline == rhs.message.how?.headline
+                && lhs.message.isStreaming == rhs.message.isStreaming
+                && (lhs.message.toolRuns?.count ?? 0) == (rhs.message.toolRuns?.count ?? 0)
         case .date, .gap:
             // 日期按天、空白按分钟都在 kind 里
             return true
@@ -1287,7 +1290,11 @@ final class ChatCollectionTimelineController: UIViewController,
             ChatGapRow(minutes: minutes)
                 .environmentObject(Theme.shared)
         case .thinking:
-            ThinkingTimelineRow(detail: item.message.how?.headline ?? "") { [weak self] in
+            ThinkingTimelineRow(
+                detail: item.message.how?.headline ?? "",
+                liveSince: item.message.isStreaming && item.message.how == nil ? item.message.time : nil,
+                liveSteps: item.message.toolRuns?.count ?? 0
+            ) { [weak self] in
                 self?.onThinkingOpen(item.messageID)
             }
             .environmentObject(Theme.shared)
