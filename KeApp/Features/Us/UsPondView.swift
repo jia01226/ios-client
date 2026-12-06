@@ -622,7 +622,7 @@ struct UsPondView: View {
         // 11-30 统一：按规范的提醒卡——奶油粉浅底、左边 3pt 奶油粉竖条、白底小日期块；不描边、不加阴影
         return HStack(spacing: 12) {
             VStack(spacing: 0) {
-                Text("\(c.component(.month, from: event.start)) 月").font(KeFont.body(10, .medium)).foregroundStyle(KeColor.noteText)
+                Text("\(c.component(.month, from: event.start)) 月").font(KeFont.body(11, .medium)).foregroundStyle(KeColor.noteText)
                 Text("\(c.component(.day, from: event.start))").font(KeFont.number(20, .title3)).foregroundStyle(KeColor.ink).monospacedDigit()
             }
             .frame(width: 44, height: 48)
@@ -742,7 +742,7 @@ struct UsPondView: View {
         // 一屏能看四五条，再多在下面那块里往上滑
         return HStack(spacing: 12) {
             VStack(spacing: -1) {
-                Text("\(c.component(.month, from: event.start))月").font(.system(size: 9, weight: .medium))
+                Text("\(c.component(.month, from: event.start))月").font(.system(size: 11, weight: .medium))
                 Text("\(c.component(.day, from: event.start))").font(.system(size: 15, weight: .semibold)).monospacedDigit()
             }
             .foregroundStyle(Cool.lilacText)
