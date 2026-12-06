@@ -1150,8 +1150,7 @@ final class ChatViewModel: ObservableObject {
     private func sendWhileReplying(_ text: String, sessionID: Int, clientID: String, userLocalID: String,
                                    attachments: [ChatAttachment], shownAttachments: [ChatAttachment] = []) async {
         guard !text.isEmpty || !attachments.isEmpty else { return }
-        messages.append(
-            Message(
+        let ownMessage = Message(
                 id: userLocalID,
                 clientID: clientID,
                 sender: .me,
@@ -1160,7 +1159,15 @@ final class ChatViewModel: ObservableObject {
                 attachments: attachments + shownAttachments,
                 deliveryState: .sending
             )
-        )
+        // 还在等正文时，补发的消息先摆在回复占位前；已经显示的正文保持原位。
+        if let replyIndex = messages.firstIndex(where: {
+            $0.sender == .ke && $0.clientID == activeStreamClientID && $0.isAwaitingReply
+        }) {
+            messages.insert(ownMessage, at: replyIndex)
+        } else {
+            messages.append(ownMessage)
+        }
+
         let pending = PendingReply(clientID: clientID, userLocalID: userLocalID,
                                    assistantLocalID: "assistant-\(clientID)", text: text,
                                    attachments: attachments, reduceMotion: false)
@@ -2593,13 +2600,13 @@ final class ChatViewModel: ObservableObject {
                 merged.append(local)
             }
         }
-        return merged.sorted(by: messagePrecedes)
+        return ChatDisplayOrder.reconcile(merged.sorted(by: messagePrecedes), displayed: messages)
     }
 
     private func mergeMessages(_ current: [Message], with incoming: [Message]) -> [Message] {
         var values: [String: Message] = Dictionary(uniqueKeysWithValues: current.map { ($0.id, $0) })
         for message in incoming { values[message.id] = message }
-        return values.values.sorted(by: messagePrecedes)
+        return ChatDisplayOrder.reconcile(values.values.sorted(by: messagePrecedes), displayed: current)
     }
 
     private func messagePrecedes(_ lhs: Message, _ rhs: Message) -> Bool {
@@ -2683,6 +2690,19 @@ final class ChatViewModel: ObservableObject {
                 messages[index].isStreaming = false
                 messages[index].deliveryState = .failed
             }
+        }
+    }
+}
+
+/// 已经显示的消息在服务端回填时间、ID 时不交换位置。
+/// 新拉到的历史仍占排序后的插入位置，只稳定两边都存在的条目。
+enum ChatDisplayOrder {
+    static func reconcile(_ chronological: [Message], displayed: [Message]) -> [Message] {
+        let incoming = Dictionary(chronological.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        var retained = displayed.compactMap { incoming[$0.id] }.makeIterator()
+        let existing = Set(displayed.map(\.id))
+        return chronological.map { message in
+            existing.contains(message.id) ? (retained.next() ?? message) : message
         }
     }
 }

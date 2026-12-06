@@ -684,3 +684,32 @@ final class MessagePresentationTests: XCTestCase {
         return date
     }
 }
+
+final class ChatDisplayOrderTests: XCTestCase {
+    func testServerTimestampsDoNotMoveAnAlreadyVisibleReplyAcrossFollowUp() {
+        let t = Date(timeIntervalSince1970: 1_800_000_000)
+        let user = Message(id: "user", serverID: 10, sender: .me, text: "第一句", time: t)
+        let reply = Message(id: "reply", serverID: 12, sender: .ke, text: "正在回", time: t.addingTimeInterval(1))
+        let followUp = Message(id: "follow-up", serverID: 11, sender: .me, text: "再补一句", time: t.addingTimeInterval(2))
+        let landed = Message(id: "reply", serverID: 12, sender: .ke, text: "完整回复", time: t.addingTimeInterval(5))
+        let merged = ChatDisplayOrder.reconcile([user, followUp, landed], displayed: [user, reply, followUp])
+        XCTAssertEqual(merged.map(\.id), ["user", "reply", "follow-up"])
+        XCTAssertEqual(merged[1].text, "完整回复")
+        XCTAssertEqual(merged[1].time, landed.time)
+    }
+
+    func testNewHistoryAndNewRepliesAreStillInserted() {
+        let t = Date.now
+        let rows = (1...4).map { Message(id: "\($0)", serverID: $0, sender: $0 == 3 ? .me : .ke, text: "示例", time: t) }
+        let merged = ChatDisplayOrder.reconcile(rows, displayed: Array(rows[1...2]))
+        XCTAssertEqual(merged.map(\.id), ["1", "2", "3", "4"])
+    }
+
+    func testRemovedPlaceholderDoesNotComeBack() {
+        let t = Date.now
+        let pending = Message(id: "waiting", sender: .ke, text: "", time: t, isStreaming: true)
+        let user = Message(id: "user", sender: .me, text: "在吗", time: t)
+        let reply = Message(id: "reply", serverID: 20, sender: .ke, text: "在", time: t)
+        XCTAssertEqual(ChatDisplayOrder.reconcile([user, reply], displayed: [user, pending]).map(\.id), ["user", "reply"])
+    }
+}

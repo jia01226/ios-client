@@ -397,15 +397,16 @@ struct ShiftDay: Identifiable, Hashable, Codable {
     struct Kind: RawRepresentable, Codable, Hashable, CaseIterable {
         let rawValue: String
         init?(rawValue: String) {
-            guard ["normal", "early", "deputy", "other"].contains(rawValue)
+            guard ["normal", "early", "deputy", "regular", "other"].contains(rawValue)
                     || (rawValue.hasPrefix("custom:") && UUID(uuidString: String(rawValue.dropFirst(7))) != nil) else { return nil }
             self.rawValue = rawValue
         }
         static let normal = Kind(rawValue: "normal")!
         static let early = Kind(rawValue: "early")!
         static let deputy = Kind(rawValue: "deputy")!
+        static let regular = Kind(rawValue: "regular")!
         static let other = Kind(rawValue: "other")!
-        static let allCases: [Kind] = [.normal, .early, .deputy, .other]
+        static let allCases: [Kind] = [.early, .deputy, .regular, .normal, .other]
         static func custom() -> Kind { Kind(rawValue: "custom:" + UUID().uuidString)! }
         init(from decoder: Decoder) throws {
             let box = try decoder.singleValueContainer()

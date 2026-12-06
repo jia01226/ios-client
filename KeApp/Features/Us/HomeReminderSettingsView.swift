@@ -7,11 +7,11 @@ struct HomeReminderSettingsView: View {
     @ObservedObject var model: UsViewModel
     @ObservedObject private var reminders = HomeReminderCoordinator.shared
     @State private var selectedDate: Date
-    @State private var plan = ShiftPlan.preset(kind: "normal")!
-    @State private var shiftKind = ShiftDay.Kind.normal
+    @State private var plan = ShiftPlan.preset(kind: "regular")!
+    @State private var shiftKind = ShiftDay.Kind.regular
     @State private var showingDay = false
     @State private var saved = false
-    @State private var templateName = "开会"
+    @State private var templateName = "正常班"
     @State private var saveError: String?
     @State private var deletingTemplate = false
     @State private var editingClock: ClockSelection?
@@ -234,7 +234,7 @@ struct HomeReminderSettingsView: View {
     }
     private func loadProfile() { plan = model.shiftProfile(shiftKind); templateName = model.availableShiftKinds.contains(shiftKind) ? model.shiftLabel(shiftKind) : ""; saved = false; saveError = nil }
     private func loadDay() {
-        shiftKind = model.shift(on: selectedDate) ?? .normal
+        shiftKind = model.shift(on: selectedDate) ?? .regular
         loadProfile()
         if let dayPlan = model.shiftPlan(on: selectedDate) { plan = dayPlan }
     }
