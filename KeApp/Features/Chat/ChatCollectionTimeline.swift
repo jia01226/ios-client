@@ -179,6 +179,7 @@ struct ChatTimelineItem: Identifiable, Equatable {
             // Thinking 这一行内容在弹窗里现读；12-04 起这一行后面写「几步 · 想了几秒」，服务器那份到了要重画
             // 12-06：还在想的时候那一行自己每秒跳；在想 / 想完、多用了一次工具，要重画
             return lhs.message.how?.headline == rhs.message.how?.headline
+                && lhs.message.cacheUsage == rhs.message.cacheUsage
                 && lhs.message.isStreaming == rhs.message.isStreaming
                 && (lhs.message.toolRuns?.count ?? 0) == (rhs.message.toolRuns?.count ?? 0)
         case .date, .gap:
