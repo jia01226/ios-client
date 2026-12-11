@@ -77,7 +77,8 @@ enum ChatStreamEvent: Sendable {
         retryable: Bool,
         retryScheduled: Bool,
         /// 121：写完落库时服务器一并给出切好的气泡；没落库（出错、合并）时没有
-        segments: [String]? = nil
+        segments: [String]? = nil,
+        cacheUsage: TurnCacheUsage? = nil
     )
     case serverError(String)
     /// 125 修：连接还活着（连上了，或服务器每 5 秒那行 `: keepalive`）。不带内容，只给「流还有动静」计时用
@@ -231,7 +232,7 @@ struct ChatModelSection: Identifiable, Hashable, Sendable {
     let plan: String?
 
     /// 顺序按她定的接力优先级：1 号 Max → 3 号 → 2 号。
-    static let orderedIDs = ["claude_1", "claude_3", "claude_2", "gpt", "deepseek"]
+    static let orderedIDs = ["claude_1", "claude_3", "claude_2", "gpt", "gpt_1", "gpt_2", "deepseek", "next_ke"]
 
     /// 「Max · jaspervance42@proton.me」这种一行字；没读到就不显示。
     var identityLine: String? {
@@ -253,14 +254,17 @@ struct ChatModelSection: Identifiable, Hashable, Sendable {
         // 135 她：「把 fable 给我接上吧，app 里面没有这个选项」——以前藏起来了，现在放出来
         let visibleOptions = options
         let grouped = Dictionary(grouping: visibleOptions) {
-            normalizedGroup($0.family ?? $0.group ?? $0.provider ?? "")
+            $0.id == "next-ke" ? "next_ke" : normalizedGroup($0.group ?? $0.provider ?? $0.family ?? "")
         }
         let titles = [
             "claude_1": "Claude 1",
             "claude_3": "Claude 3",
             "claude_2": "Claude 2",
             "gpt": "GPT",
+            "gpt_1": "GPT 1 号",
+            "gpt_2": "GPT 2 号",
             "deepseek": "DPSK",
+            "next_ke": "新柯 · 记忆版",
         ]
 
         let availableIDs = orderedIDs.filter { id in
@@ -301,6 +305,9 @@ struct ChatModelSection: Identifiable, Hashable, Sendable {
         if value == "claude" || value.contains("claude_1")
             || value.contains("claude_subscription") { return "claude_1" }
         if value.contains("deepseek") || value == "dpsk" { return "deepseek" }
+        if value == "next_ke" || value == "nextke" { return "next_ke" }
+        if value.contains("codex_subscription_2") || value == "gpt_2" { return "gpt_2" }
+        if value.contains("codex_subscription") || value == "gpt_1" { return "gpt_1" }
         if value.contains("codex") || value.contains("gpt") { return "gpt" }
         return "gpt"
     }
@@ -338,6 +345,7 @@ private struct RemoteMessage: Decodable {
     let toolRuns: [ChatToolRun]?
     /// 12-04：这条怎么来的；旧服务器不给就是 nil
     let how: TurnHow?
+    let cacheUsage: TurnCacheUsage?
     /// 121：柯的消息由服务器切好的气泡；她的消息没有这一项
     let segments: RemoteSegments?
     /// 137：她那句发的时候带的 clientID（服务器没给、给了空字符串都当没有）。
@@ -355,6 +363,7 @@ private struct RemoteMessage: Decodable {
         case attachments
         case toolRuns = "tool_runs"
         case how
+        case cacheUsage = "cache_usage"
     }
 
     init(from decoder: Decoder) throws {
@@ -373,6 +382,7 @@ private struct RemoteMessage: Decodable {
         clientMsgID = try c.decodeIfPresent(String.self, forKey: .clientMsgID)
         // 12-04：「这条怎么来的」坏了也只丢这一项，不连累整条消息
         how = try? c.decodeIfPresent(TurnHow.self, forKey: .how)
+        cacheUsage = try? c.decodeIfPresent(TurnCacheUsage.self, forKey: .cacheUsage)
     }
 
     func appMessage() -> Message {
@@ -396,6 +406,7 @@ private struct RemoteMessage: Decodable {
         )
         if author == "user", let clientID = clientMsgID?.nilIfBlank { message.clientID = clientID }
         if author != "user", let how, !how.isEmpty { message.how = how }
+        if author != "user" { message.cacheUsage = cacheUsage }
         return message
     }
 }
@@ -1880,7 +1891,11 @@ actor APIClient {
                 error: object["error"] as? String,
                 retryable: object["retryable"] as? Bool ?? false,
                 retryScheduled: object["retry_scheduled"] as? Bool ?? false,
-                segments: (object["segments"] as? [Any])?.compactMap { $0 as? String }
+                segments: (object["segments"] as? [Any])?.compactMap { $0 as? String },
+                cacheUsage: (object["cache_usage"] as? [String: Any]).flatMap { value in
+                    guard let data = try? JSONSerialization.data(withJSONObject: value) else { return nil }
+                    return try? JSONDecoder().decode(TurnCacheUsage.self, from: data)
+                }
             ))
         }
         return events

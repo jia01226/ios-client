@@ -5,6 +5,8 @@ struct ThinkingTimelineRow: View {
     @EnvironmentObject private var theme: Theme
     /// 12-04：「 · 2 步 · 想了 14 秒」，没有就空
     var detail: String = ""
+    /// 每轮实际账单摘要，直接放在 Thinking 行下面
+    var cacheSummary: String? = nil
     /// 12-06 她：「过段时间才变成想了多少」——还在想 / 在说的时候，从这一刻起每秒跳一次
     var liveSince: Date? = nil
     /// 12-06：还在想的时候，已经用了几次工具
@@ -13,19 +15,31 @@ struct ThinkingTimelineRow: View {
 
     var body: some View {
         Button(action: onOpen) {
-            HStack(spacing: theme.metric.gapS) {
-                Group {
-                    if let liveSince, detail.isEmpty {
-                        TimelineView(.periodic(from: liveSince, by: 1)) { context in
-                            let seconds = max(0, Int(context.date.timeIntervalSince(liveSince)))
-                            (Text("Thinking") + Text(Self.liveDetail(steps: liveSteps, seconds: seconds)).font(theme.font.caption))
-                                .monospacedDigit()
+            HStack(alignment: .center, spacing: theme.metric.gapS) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: theme.metric.gapS) {
+                        Group {
+                            if let liveSince, detail.isEmpty {
+                                TimelineView(.periodic(from: liveSince, by: 1)) { context in
+                                    let seconds = max(0, Int(context.date.timeIntervalSince(liveSince)))
+                                    (Text("Thinking") + Text(Self.liveDetail(steps: liveSteps, seconds: seconds)).font(theme.font.caption))
+                                        .monospacedDigit()
+                                }
+                            } else {
+                                Text("Thinking") + Text(detail).font(theme.font.caption)
+                            }
                         }
-                    } else {
-                        Text("Thinking") + Text(detail).font(theme.font.caption)
+                        .lineLimit(1)
+                    }
+                    if let cacheSummary {
+                        Text(cacheSummary)
+                            .font(.caption2)
+                            .lineLimit(1)
+                            .foregroundStyle(theme.chatTextSecondary)
+                            .modifier(ChatLegibility())
+                            .accessibilityIdentifier("thinking-cache-usage")
                     }
                 }
-                    .lineLimit(1)
                 Image(systemName: "chevron.up")
                     .font(theme.font.thinkingChevron)
             }
@@ -40,7 +54,7 @@ struct ThinkingTimelineRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("查看思考" + detail.replacingOccurrences(of: " · ", with: "，"))
+        .accessibilityLabel("查看思考" + detail.replacingOccurrences(of: " · ", with: "，") + (cacheSummary.map { "，缓存：\($0)" } ?? ""))
         .padding(.leading, theme.metric.thinkingLineGap + theme.metric.thinkingLineWidth)
         .overlay(alignment: .bottomLeading) {
             Rectangle()
@@ -235,7 +249,7 @@ struct ThinkingSheetView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: theme.metric.gapM) {
                     if let how = message.how, !how.isEmpty {
-                        TurnHowSection(how: how)
+                        TurnHowSection(how: how, cacheUsage: message.cacheUsage)
                         if !sections.isEmpty {
                             Text("小心思")
                                 .font(theme.font.caption)
@@ -291,6 +305,7 @@ struct ThinkingSheetView: View {
 struct TurnHowSection: View {
     @EnvironmentObject private var theme: Theme
     let how: TurnHow
+    var cacheUsage: TurnCacheUsage? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: theme.metric.gapS) {
@@ -321,6 +336,24 @@ struct TurnHowSection: View {
                             .foregroundStyle(theme.color.textPrimary)
                     }
                 }
+            }
+
+            if let cacheUsage {
+                Text("缓存用量")
+                    .font(theme.font.caption)
+                    .foregroundStyle(theme.color.textSecondary)
+                    .padding(.top, theme.metric.gapS)
+                ForEach(Array(cacheUsage.detailLines.enumerated()), id: \.offset) { _, line in
+                    Text(line)
+                        .font(theme.font.body)
+                        .foregroundStyle(theme.color.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else if how.model.lowercased().contains("claude") || how.model.lowercased() == "next-ke" {
+                Text("缓存用量：本轮没有收到上游数据")
+                    .font(theme.font.caption)
+                    .foregroundStyle(theme.chatAccent)
+                    .padding(.top, theme.metric.gapS)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

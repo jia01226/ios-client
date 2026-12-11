@@ -101,6 +101,50 @@ struct TurnHow: Hashable, Codable, Sendable {
     var isEmpty: Bool { modelLabel.isEmpty && model.isEmpty && tools.isEmpty && seconds == 0 }
 }
 
+/// 单轮实际收到的缓存统计。按服务端这条回复关联到的模型调用汇总。
+struct TurnCacheUsage: Hashable, Codable, Sendable {
+    var requests: Int = 0
+    var cacheReadTokens: Int = 0
+    var cacheCreationTokens: Int = 0
+    var uncachedInputTokens: Int = 0
+    var cacheCreation1hTokens: Int = 0
+    var cacheCreation5mTokens: Int = 0
+    var cacheTTLAvailable: Bool = false
+
+    enum CodingKeys: String, CodingKey {
+        case requests
+        case cacheReadTokens = "cache_read_tokens"
+        case cacheCreationTokens = "cache_creation_tokens"
+        case uncachedInputTokens = "uncached_input_tokens"
+        case cacheCreation1hTokens = "cache_creation_1h_tokens"
+        case cacheCreation5mTokens = "cache_creation_5m_tokens"
+        case cacheTTLAvailable = "cache_ttl_available"
+    }
+
+    private static func number(_ value: Int) -> String {
+        value.formatted(.number.grouping(.automatic))
+    }
+
+    var compactLine: String {
+        "缓存读 \(Self.number(cacheReadTokens)) · 新建 \(Self.number(cacheCreationTokens)) · 未缓存 \(Self.number(uncachedInputTokens))"
+    }
+
+    var detailLines: [String] {
+        var lines = [
+            "缓存读取：\(Self.number(cacheReadTokens)) tokens",
+            "缓存新建：\(Self.number(cacheCreationTokens)) tokens",
+            "未缓存输入：\(Self.number(uncachedInputTokens)) tokens",
+            "本轮模型调用：\(requests) 次"
+        ]
+        if cacheTTLAvailable {
+            lines.append("缓存时长：1 小时 \(Self.number(cacheCreation1hTokens)) · 5 分钟 \(Self.number(cacheCreation5mTokens)) tokens")
+        } else {
+            lines.append("缓存时长档位：上游这轮没有返回")
+        }
+        return lines
+    }
+}
+
 struct Message: Identifiable, Hashable, Codable, Sendable {
     enum Sender: String, Codable, Sendable {
         case ke   // 柯
@@ -140,6 +184,9 @@ struct Message: Identifiable, Hashable, Codable, Sendable {
 
     /// 12-04：这条怎么来的（模型、几步工具、想了几秒），Thinking 那一行和弹窗用
     var how: TurnHow? = nil
+
+    /// 每轮按 assistant 消息关联的实际模型缓存账单。
+    var cacheUsage: TurnCacheUsage? = nil
 
     /// 121：服务器切好的气泡（/api/messages 和回复流最后一条 done 都会带）。有它就照它分，
     /// 本机不再自己切；旧版本缓存里没有这一项，才退回本机的切法。

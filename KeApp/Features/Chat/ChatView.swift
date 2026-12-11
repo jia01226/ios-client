@@ -1804,7 +1804,7 @@ struct ChatView: View {
 
     private func modelSectionTitle(for option: ChatModelOption) -> String {
         let groupID = ChatModelSection.normalizedGroup(
-            option.family ?? option.group ?? option.provider ?? ""
+            option.id == "next-ke" ? "next_ke" : (option.group ?? option.provider ?? option.family ?? "")
         )
         return modelSections.first(where: { $0.id == groupID })?.title ?? "模型"
     }

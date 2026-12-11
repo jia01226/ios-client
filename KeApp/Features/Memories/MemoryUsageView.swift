@@ -50,6 +50,9 @@ struct UsageCallRecord: Decodable, Identifiable {
     let outputTokens: Int
     let cachedTokens: Int
     let cacheReadTokens: Int
+    let cacheCreationTokens: Int?
+    let cacheCreation1HTokens: Int?
+    let cacheCreation5MTokens: Int?
     let uncachedInputTokens: Int
     let firstTokenMS: Int
     let totalMS: Int
@@ -69,6 +72,9 @@ struct UsageCallRecord: Decodable, Identifiable {
         case outputTokens = "output_tokens"
         case cachedTokens = "cached_tokens"
         case cacheReadTokens = "cache_read_tokens"
+        case cacheCreationTokens = "cache_creation_tokens"
+        case cacheCreation1HTokens = "cache_creation_1h_tokens"
+        case cacheCreation5MTokens = "cache_creation_5m_tokens"
         case uncachedInputTokens = "uncached_input_tokens"
         case firstTokenMS = "first_token_ms"
         case totalMS = "total_ms"
@@ -289,6 +295,15 @@ private struct UsageCallHistoryView: View {
                 DisclosureGroup {
                     LabeledContent("输入 / 输出", value: "\(count(call.inputTokens)) / \(count(call.outputTokens))")
                     LabeledContent("缓存命中", value: count(max(call.cachedTokens, call.cacheReadTokens)))
+                    LabeledContent("缓存写入", value: count(call.cacheCreationTokens ?? 0))
+                    if (call.cacheCreation1HTokens ?? 0) > 0 || (call.cacheCreation5MTokens ?? 0) > 0 {
+                        LabeledContent(
+                            "缓存有效期",
+                            value: "1小时写入 \(count(call.cacheCreation1HTokens ?? 0)) / 5分钟写入 \(count(call.cacheCreation5MTokens ?? 0))"
+                        )
+                    } else {
+                        LabeledContent("缓存有效期", value: "这次没有返回档位数据")
+                    }
                     LabeledContent("未缓存输入", value: count(call.uncachedInputTokens))
                     LabeledContent("首字 / 总耗时", value: "\(duration(call.firstTokenMS)) / \(duration(call.totalMS))")
                     LabeledContent("HTTP / 结束原因", value: "\(call.httpStatus) / \(call.finishReason.isEmpty ? "未知" : call.finishReason)")

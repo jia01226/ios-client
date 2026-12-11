@@ -1300,6 +1300,10 @@ final class ChatCollectionTimelineController: UIViewController,
         case .thinking:
             ThinkingTimelineRow(
                 detail: item.message.how?.headline ?? "",
+                cacheSummary: item.message.cacheUsage?.compactLine
+                    ?? ((item.message.how?.model.lowercased().contains("claude") == true
+                         || item.message.how?.model.lowercased() == "next-ke")
+                        ? "缓存用量未返回" : nil),
                 liveSince: item.message.isStreaming && item.message.how == nil ? item.message.time : nil,
                 liveSteps: item.message.toolRuns?.count ?? 0
             ) { [weak self] in

@@ -2018,7 +2018,8 @@ final class ChatViewModel: ObservableObject {
                     error,
                     retryable,
                     scheduled,
-                    segments
+                    segments,
+                    cacheUsage
                 ):
                     flushBufferedEvents()
                     dropLiveText()   // 1116：下面整条换成写完的那份，排着的半截不再写
@@ -2041,6 +2042,7 @@ final class ChatViewModel: ObservableObject {
                                 $0.serverID = assistantMessageID ?? $0.serverID
                                 $0.text = landed.text
                                 $0.segments = landed.segments
+                                $0.cacheUsage = cacheUsage
                                 $0.isStreaming = false
                                 $0.deliveryState = .sent
                                 // 12-06：秒数接着刚才跳到的那个数，不退回空的；服务器那份到了会换上
