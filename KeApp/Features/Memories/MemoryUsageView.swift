@@ -39,6 +39,56 @@ struct UsageDashboardReport: Decodable {
     let notice: String
 }
 
+struct UsageCallRecord: Decodable, Identifiable {
+    let id: Int
+    let sessionID: Int
+    let model: String
+    let requestedModel: String
+    let returnedModel: String
+    let finishReason: String
+    let inputTokens: Int
+    let outputTokens: Int
+    let cachedTokens: Int
+    let cacheReadTokens: Int
+    let uncachedInputTokens: Int
+    let firstTokenMS: Int
+    let totalMS: Int
+    let qualityRetry: Int
+    let httpStatus: Int
+    let costUSD: Double
+    let createdAt: String
+    let tools: [ChatToolRun]
+
+    enum CodingKeys: String, CodingKey {
+        case id, model, tools
+        case sessionID = "session_id"
+        case requestedModel = "requested_model"
+        case returnedModel = "returned_model"
+        case finishReason = "finish_reason"
+        case inputTokens = "input_tokens"
+        case outputTokens = "output_tokens"
+        case cachedTokens = "cached_tokens"
+        case cacheReadTokens = "cache_read_tokens"
+        case uncachedInputTokens = "uncached_input_tokens"
+        case firstTokenMS = "first_token_ms"
+        case totalMS = "total_ms"
+        case qualityRetry = "quality_retry"
+        case httpStatus = "http_status"
+        case costUSD = "cost_usd"
+        case createdAt = "created_at"
+    }
+}
+
+struct UsageCallPage: Decodable {
+    let calls: [UsageCallRecord]
+    let nextBeforeID: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case calls
+        case nextBeforeID = "next_before_id"
+    }
+}
+
 struct UsageDashboardView: View {
     @EnvironmentObject private var theme: Theme
     @Environment(\.dismiss) private var dismiss
@@ -80,6 +130,9 @@ struct UsageDashboardView: View {
                     }
                     NavigationLink("查看 DeepSeek 记忆整理明细") {
                         MemoryUsageView(line: line).environmentObject(theme)
+                    }
+                    NavigationLink("查看最近调用记录") {
+                        UsageCallHistoryView(line: line).environmentObject(theme)
                     }
                 }
                 if loading { ProgressView("读取用量与额度…") }
@@ -220,6 +273,98 @@ struct UsageDashboardView: View {
         catch { quotaError = error.localizedDescription }
         loading = false
     }
+}
+
+private struct UsageCallHistoryView: View {
+    @EnvironmentObject private var theme: Theme
+    let line: ChatLine
+    @State private var calls: [UsageCallRecord] = []
+    @State private var nextBeforeID: Int?
+    @State private var loading = false
+    @State private var error: String?
+
+    var body: some View {
+        List {
+            ForEach(calls) { call in
+                DisclosureGroup {
+                    LabeledContent("输入 / 输出", value: "\(count(call.inputTokens)) / \(count(call.outputTokens))")
+                    LabeledContent("缓存命中", value: count(max(call.cachedTokens, call.cacheReadTokens)))
+                    LabeledContent("未缓存输入", value: count(call.uncachedInputTokens))
+                    LabeledContent("首字 / 总耗时", value: "\(duration(call.firstTokenMS)) / \(duration(call.totalMS))")
+                    LabeledContent("HTTP / 结束原因", value: "\(call.httpStatus) / \(call.finishReason.isEmpty ? "未知" : call.finishReason)")
+                    if call.qualityRetry > 0 { LabeledContent("质量重试", value: "\(call.qualityRetry) 次") }
+                    if !call.tools.isEmpty {
+                        Text("这轮用到的工具")
+                            .font(.subheadline.weight(.semibold))
+                        ForEach(call.tools) { tool in
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(tool.title)
+                                if !tool.detail.isEmpty { Text(tool.detail).font(.caption).foregroundStyle(theme.pageColor.textSecondary) }
+                            }
+                        }
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack {
+                            Text(call.returnedModel.isEmpty ? call.model : call.returnedModel).font(.headline)
+                            Spacer()
+                            Text(money(call.costUSD)).monospacedDigit()
+                        }
+                        HStack {
+                            Text(dateText(call.createdAt))
+                            Spacer()
+                            if call.requestedModel != call.returnedModel, !call.returnedModel.isEmpty {
+                                Text("由 \(call.requestedModel) 转到 \(call.returnedModel)")
+                            }
+                        }
+                        .font(.caption).foregroundStyle(theme.pageColor.textSecondary)
+                    }
+                }
+            }
+            if loading { ProgressView("读取调用记录…").frame(maxWidth: .infinity) }
+            if let error {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(error).foregroundStyle(theme.pageColor.textSecondary)
+                    Button("重试") { Task { await load(reset: calls.isEmpty) } }
+                }
+            }
+            if !loading, nextBeforeID != nil {
+                Button("再看 30 条") { Task { await load(reset: false) } }
+                    .frame(maxWidth: .infinity)
+            }
+            if calls.isEmpty, !loading, error == nil {
+                ContentUnavailableView("还没有调用记录", systemImage: "waveform.path.ecg", description: Text("新记录会在这里显示模型、缓存、用量和工具。"))
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(theme.pageColor.bg.ignoresSafeArea())
+        .navigationTitle("最近调用")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { if calls.isEmpty { await load(reset: true) } }
+        .refreshable { await load(reset: true) }
+    }
+
+    @MainActor private func load(reset: Bool) async {
+        guard !loading else { return }
+        loading = true
+        error = nil
+        defer { loading = false }
+        do {
+            let page = try await APIClient(baseURL: line.apiBaseURL).usageCalls(
+                beforeID: reset ? nil : nextBeforeID,
+                limit: 30
+            )
+            calls = reset ? page.calls : calls + page.calls
+            nextBeforeID = page.nextBeforeID
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func count(_ value: Int) -> String { value.formatted(.number.notation(.compactName)) }
+    private func duration(_ value: Int) -> String { value > 0 ? String(format: "%.1f 秒", Double(value) / 1000) : "—" }
+    private func money(_ value: Double) -> String { value > 0 ? String(format: "$%.4f", value) : "费用未知" }
+    private func dateText(_ raw: String) -> String { String(raw.replacingOccurrences(of: "T", with: " ").prefix(16)) }
 }
 
 struct MemoryUsageTotals: Decodable {

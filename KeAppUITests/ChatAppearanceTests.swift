@@ -47,34 +47,25 @@ final class ChatAppearanceTests: XCTestCase {
         add(attachment)
     }
 
-    func testLongPressWithKeyboardAndRecallCancellation() {
+    func testSwipeOpensDeleteActionAndCancellationKeepsMessage() {
         let app = XCUIApplication()
-        app.launchArguments = ["-ui-test-scroll-control"]
+        app.launchArguments = ["-ui-test-chat-quality"]
         app.launch()
         let input = app.textFields["chat-composer"]
         XCTAssertTrue(input.waitForExistence(timeout: 5))
-        input.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))
-        let message = app.staticTexts["这是最新一条回复。"]
-        let originalY = message.frame.minY
-        message.press(forDuration: 0.7)
-        let copy = app.buttons["message-action-copy"]
-        XCTAssertTrue(copy.waitForExistence(timeout: 3))
-        XCTAssertLessThan(abs(message.frame.minY - originalY), 3)
-        copy.tap()
-        XCTAssertLessThan(abs(message.frame.minY - originalY), 3)
-        let ownMessage = app.staticTexts["前面的消息 7"]
-        XCTAssertTrue(ownMessage.isHittable)
-        ownMessage.press(forDuration: 0.7)
-        XCTAssertTrue(app.buttons["撤回"].waitForExistence(timeout: 3))
+        let message = app.staticTexts["这条是预览消息。可以向左划，试试操作菜单；选“引用回复”会把原句放进输入框。"]
+        XCTAssertTrue(message.waitForExistence(timeout: 5))
+        message.swipeLeft()
+        let delete = app.buttons["message-action-delete"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 3))
         let attachment = XCTAttachment(screenshot: app.screenshot())
-        attachment.name = "message-actions-anchored"
+        attachment.name = "chat-swipe-actions-with-delete"
         attachment.lifetime = .keepAlways
         add(attachment)
-        app.buttons["撤回"].tap()
-        XCTAssertTrue(app.buttons["撤回消息"].waitForExistence(timeout: 3))
+        delete.tap()
+        XCTAssertTrue(app.buttons["删除消息"].waitForExistence(timeout: 3))
         app.buttons["取消"].tap()
-        XCTAssertTrue(ownMessage.exists)
+        XCTAssertTrue(message.exists)
     }
 
     func testQuoteSelectionOpensSheetWithoutSendingChat() {

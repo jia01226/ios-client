@@ -278,6 +278,8 @@ extension Notification.Name {
     static let openKeSettings = Notification.Name("love.openKeSettings")
     /// 11-30：「这句没说完」旁边的「接着说」
     static let continueKeReply = Notification.Name("love.continueKeReply")
+    static let quoteReplyMessage = Notification.Name("love.quoteReplyMessage")
+    static let loadOlderChatHistory = Notification.Name("love.loadOlderChatHistory")
 }
 
 /// Retained by the root while chat connects, logs in, or switches between tabs.

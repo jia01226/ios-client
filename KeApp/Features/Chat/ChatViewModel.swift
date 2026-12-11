@@ -31,6 +31,8 @@ final class ChatViewModel: ObservableObject {
     @Published var isShowingCachedMessages = false
     @Published var isLoadingHistory = false
     @Published var historyLoadFailed = false
+    @Published private(set) var hasMoreHistory = true
+    @Published private(set) var isLoadingOlderHistory = false
     @Published var streamRevision = 0
     @Published var modelOptions: [ChatModelOption] = []
     @Published var modelGroups: [ChatModelGroup] = []
@@ -183,12 +185,14 @@ final class ChatViewModel: ObservableObject {
         case thinkingSegmentRace
         case sendStability
         case modelGroups
+        case chatQuality
         case replyFailure
         case tarotCards
         case nightCard
     }
 
     private var uiTestFixture: UITestFixture?
+    var isUITestFixtureActive: Bool { uiTestFixture != nil }
 #endif
 
     /// 11-06 她要一页独立的窗：钉死会话号时，这一页只跟那扇窗说话，绝不改全局「当前会话」。
@@ -282,6 +286,24 @@ final class ChatViewModel: ObservableObject {
                 message: "线路还是没有接稳，柯没有生成完整回复。",
                 canRetry: true
             )
+        } else if arguments.contains("-ui-test-chat-quality") {
+            uiTestFixture = .chatQuality
+            phase = .ready
+            sessionID = 1
+            hasMoreHistory = false
+            selectedModel = "deepseek-v4-pro"
+            let now = Date.now
+            messages = [
+                Message(id: "ui-test-chat-quality-user-1", serverID: 9901, sender: .me,
+                        text: "我把那几条聊天体验建议看完了。", time: now.addingTimeInterval(-240)),
+                Message(id: "ui-test-chat-quality-ke-1", serverID: 9902, sender: .ke,
+                        text: "那我先把消息操作和历史分页补上，调用记录也放到用量页里。", time: now.addingTimeInterval(-180)),
+                Message(id: "ui-test-chat-quality-user-2", serverID: 9903, sender: .me,
+                        text: "表情包不用，先让我看看效果。", time: now.addingTimeInterval(-90)),
+                Message(id: "ui-test-chat-quality-ke-2", serverID: 9904, sender: .ke,
+                        text: "这条是预览消息。可以向左划，试试操作菜单；选“引用回复”会把原句放进输入框。", time: now),
+            ]
+            statusText = nil
         } else if arguments.contains("-ui-test-model-groups") {
             uiTestFixture = .modelGroups
             phase = .ready
@@ -816,6 +838,9 @@ final class ChatViewModel: ObservableObject {
     /// 要等那个任务自己结束——推送来的那句就一直不出来。收到推送、点推送、回前台时先单独拉一次记录：
     /// 合并会保留本机正在写的那条，不影响接回。
     func refreshAfterWake() async {
+#if DEBUG
+        if uiTestFixture != nil { return }
+#endif
         guard phase == .ready, sessionID != nil, !isLoadingHistory else { return }
         await refreshHistory(showFailure: false)
     }
@@ -823,6 +848,45 @@ final class ChatViewModel: ObservableObject {
     func retryHistory() async {
         await resumeFromForeground(forceReconnect: true, userInitiated: true)
     }
+
+    @MainActor
+    func loadOlderHistoryIfNeeded() async {
+#if DEBUG
+        if uiTestFixture != nil { return }
+#endif
+        guard hasMoreHistory, !isLoadingOlderHistory,
+              let sessionID,
+              let beforeID = messages.compactMap(\.serverID).min() else { return }
+        isLoadingOlderHistory = true
+        defer { isLoadingOlderHistory = false }
+        do {
+            let page = try await replyAPI.fetchMessages(
+                sessionID: sessionID,
+                limit: 50,
+                beforeID: beforeID,
+                aroundID: nil
+            )
+            guard self.sessionID == sessionID else { return }
+            if page.count < 50 { hasMoreHistory = false }
+            guard !page.isEmpty else { hasMoreHistory = false; return }
+            let older = preserveLocalThinking(in: page)
+            messages = mergeMessages(messages, with: older)
+            searchCorpus = mergeMessages(searchCorpus, with: older.filter { $0.serverID != nil })
+            await cache.save(Self.cacheable(messages), sessionID: sessionID)
+            statusText = nil
+        } catch APIError.unauthorized {
+            phase = .needsLogin
+        } catch {
+            statusText = "更早的聊天记录暂时没接上，再往上划一下试试。"
+        }
+    }
+
+#if DEBUG
+    func deletePreviewMessage(id: Int) {
+        guard uiTestFixture == .chatQuality else { return }
+        messages.removeAll { $0.serverID == id }
+    }
+#endif
 
     /// 125：这一轮回复还活着——攥着的后台时间没被系统收回（没被挂起过）。
     /// 正在轮询、上一问 8 秒还没回的不算：卡住了，照旧掐断重来。
@@ -1750,14 +1814,21 @@ final class ChatViewModel: ObservableObject {
     /// 119：柯还没落到服务器的本机气泡（没有 serverID）不进缓存。重开 App 后没有对应的
     /// pendingReply 能接回它，留着就会和服务器那条完整的一起显示，还一直像在写。
     private static func cacheable(_ messages: [Message]) -> [Message] {
-        messages.filter { $0.sender == .me || $0.serverID != nil }
+        let persisted = messages.filter { $0.sender == .me || $0.serverID != nil }
+        let recent = Array(persisted.suffix(100))
+        let pending = persisted.filter { $0.sender == .me && $0.deliveryState != .sent }
+        var result = recent
+        for message in pending where !result.contains(where: { $0.id == message.id }) {
+            result.append(message)
+        }
+        return result
     }
 
     private func loadCache(sessionID: Int) async {
         let stored = await cache.load(sessionID: sessionID)
         // 137：缓存里存成「没发稳」的那句，本机这会儿还在发（同一个 id）：照本机的，不让它变回没发稳
         let live = Set(messages.map(\.id))
-        let cached = Self.cacheable(stored).filter {
+        let cached = Array(Self.cacheable(stored).suffix(50)).filter {
             !($0.sender == .me && $0.deliveryState != .sent && live.contains($0.id))
         }
         guard self.sessionID == sessionID, !cached.isEmpty else { return }
@@ -1784,8 +1855,9 @@ final class ChatViewModel: ObservableObject {
         historyLoadFailed = false
         defer { if historyRequestID == requestID { isLoadingHistory = false } }
         do {
-            let remote = try await replyAPI.fetchMessages(sessionID: sessionID, limit: 100, beforeID: nil, aroundID: nil)
+            let remote = try await replyAPI.fetchMessages(sessionID: sessionID, limit: 50, beforeID: nil, aroundID: nil)
             guard isCurrent() else { return false }
+            hasMoreHistory = remote.count >= 50
             let withThinking = preserveLocalThinking(in: remote)
             let merged = mergeRemoteHistory(withThinking)
             let awaitingIDs = Set(messages.filter(\.isAwaitingReply).map(\.id))

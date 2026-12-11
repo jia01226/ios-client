@@ -559,6 +559,18 @@ actor APIClient {
         }
     }
 
+    func usageCalls(sessionID: Int? = nil, beforeID: Int? = nil, limit: Int = 30) async throws -> UsageCallPage {
+        var query: [URLQueryItem] = [URLQueryItem(name: "limit", value: String(limit))]
+        if let sessionID { query.append(URLQueryItem(name: "session_id", value: String(sessionID))) }
+        if let beforeID { query.append(URLQueryItem(name: "before_id", value: String(beforeID))) }
+        let (data, _) = try await perform(try makeRequest(path: "/api/usage/calls", queryItems: query))
+        do {
+            return try decoder.decode(UsageCallPage.self, from: data)
+        } catch {
+            throw APIError.decoding(error)
+        }
+    }
+
     func selectModel(sessionID: Int, model: String) async throws -> ActiveChatSession {
         var request = try makeRequest(path: "/api/sessions/active", method: "POST")
         request.httpBody = try JSONSerialization.data(withJSONObject: [

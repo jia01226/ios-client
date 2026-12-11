@@ -40,9 +40,9 @@ struct ChatView: View {
     @Binding var sendRequests: [ChatSendRequest]
     @State private var quoteToRemove: AppQuote?
     @State private var quoteNavigationError: String?
-    @State private var messageToRecall: Message?
-    @State private var recallConfirmation = false
-    @State private var recallError: String?
+    @State private var messageToDelete: Message?
+    @State private var deleteConfirmation = false
+    @State private var deleteError: String?
     @State private var historyDate = Date()
     @FocusState private var inputFocused: Bool
     @State private var settingsOpen = false
@@ -188,7 +188,11 @@ struct ChatView: View {
             }
 #endif
             await vm.bootstrap()
+#if DEBUG
+            if !vm.isUITestFixtureActive { await quotesStore.load() }
+#else
             await quotesStore.load()
+#endif
             if chatNotifications.openRequest != nil {
                 await vm.resumeFromForeground(forceReconnect: true)
             }
@@ -308,6 +312,16 @@ struct ChatView: View {
             scrollToLatestRequest &+= 1
             Task { await vm.send("爸比接着说完刚才那句", reduceMotion: reduceMotion) }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .quoteReplyMessage)) { notification in
+            guard let text = notification.object as? String else { return }
+            let quoted = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(240))
+            guard !quoted.isEmpty else { return }
+            draft = "回复这句：\n> \(quoted)\n\n"
+            inputFocused = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .loadOlderChatHistory)) { _ in
+            Task { await vm.loadOlderHistoryIfNeeded() }
+        }
         .alert("没钉上", isPresented: Binding(
             get: { keWindow.pinError != nil && !keDrawerOpen },
             set: { if !$0 { keWindow.clearPinError() } }
@@ -315,22 +329,28 @@ struct ChatView: View {
             Button("知道了", role: .cancel) { keWindow.clearPinError() }
         } message: { Text(keWindow.pinError ?? "") }
         .onDisappear { NotificationCenter.default.post(name: .chatSettingsVisibility, object: false) }
-        .alert("撤回这条消息？", isPresented: $recallConfirmation) {
-            Button("撤回消息", role: .destructive) {
-                guard let message = messageToRecall, message.canRecall, let id = message.serverID else { return }
-                messageToRecall = nil
+        .alert("删除这条消息？", isPresented: $deleteConfirmation) {
+            Button("删除消息", role: .destructive) {
+                guard let message = messageToDelete, let id = message.serverID else { return }
+                messageToDelete = nil
+#if DEBUG
+                if vm.isUITestFixtureActive {
+                    vm.deletePreviewMessage(id: id)
+                    return
+                }
+#endif
                 Task {
                     let deleted = await vm.deleteMessages(ids: [id])
-                    if !deleted.contains(id) { recallError = "撤回没有成功，请稍后再试。" }
+                    if !deleted.contains(id) { deleteError = "删除没有成功，请稍后再试。" }
                 }
             }
-            Button("取消", role: .cancel) { messageToRecall = nil }
+            Button("取消", role: .cancel) { messageToDelete = nil }
         } message: {
-            Text("将从聊天记录中删除这条消息。已经开始生成的回复可能继续。")
+            Text("这条消息会从聊天记录中删除。")
         }
-        .alert("未能撤回", isPresented: Binding(get: { recallError != nil }, set: { if !$0 { recallError = nil } })) {
-            Button("知道了", role: .cancel) { recallError = nil }
-        } message: { Text(recallError ?? "") }
+        .alert("未能删除", isPresented: Binding(get: { deleteError != nil }, set: { if !$0 { deleteError = nil } })) {
+            Button("知道了", role: .cancel) { deleteError = nil }
+        } message: { Text(deleteError ?? "") }
         .alert("删掉这句？", isPresented: Binding(get: { unsentToDiscard != nil }, set: { if !$0 { unsentToDiscard = nil } })) {
             Button("删掉", role: .destructive) {
                 guard let message = unsentToDiscard else { return }
@@ -821,8 +841,8 @@ struct ChatView: View {
                     },
                     onRecall: { message in
                         inputFocused = false
-                        messageToRecall = message
-                        recallConfirmation = true
+                        messageToDelete = message
+                        deleteConfirmation = true
                     },
                     onSaveQuote: { message in
                         inputFocused = false

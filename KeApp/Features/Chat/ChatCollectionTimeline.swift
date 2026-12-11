@@ -668,6 +668,7 @@ final class ChatCollectionTimelineController: UIViewController,
     private var pendingFollowLatestAfterLayout = false
     private var followsLatestByIntent = true
     private var isScrollingToLatest = false
+    private var isNearHistoryStart = false
     private var lastPublishedScrollControlVisibility: Bool?
     private var chromeInsets: UIEdgeInsets = .zero
     private var chromeEdges: (top: CGFloat, bottom: CGFloat) = (0, 0)
@@ -1153,6 +1154,13 @@ final class ChatCollectionTimelineController: UIViewController,
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         if scrollView.isDragging || scrollView.isDecelerating {
             followsLatestByIntent = isNearLatest
+        }
+        let nearStart = scrollView.contentOffset.y <= -scrollView.adjustedContentInset.top + 72
+        if nearStart && !isNearHistoryStart {
+            isNearHistoryStart = true
+            NotificationCenter.default.post(name: .loadOlderChatHistory, object: nil)
+        } else if !nearStart {
+            isNearHistoryStart = false
         }
         publishScrollControlVisibility(forceHidden: isScrollingToLatest)
     }

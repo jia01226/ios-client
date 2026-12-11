@@ -426,8 +426,10 @@ struct MessageRow: View {
     var part: ChatBubblePart? = nil
     @State private var copied = false
     @State private var actionsPresented = false
-    @State private var recallAfterDismiss = false
+    @State private var swipeActionsOnly = false
+    @State private var deleteAfterDismiss = false
     @State private var quoteAfterDismiss = false
+    @State private var replyAfterDismiss = false
     @State private var pinAfterDismiss = false
     @State private var resendAfterDismiss = false
     @State private var discardAfterDismiss = false
@@ -470,11 +472,27 @@ struct MessageRow: View {
         )
         .onLongPressGesture(minimumDuration: 0.45) {
             guard !message.text.isEmpty || message.canRecall || message.serverID != nil || message.canResend else { return }
+            swipeActionsOnly = false
             actionsPresented = true
         }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 30, coordinateSpace: .global)
+                .onEnded { value in
+                    let dx = value.translation.width
+                    let dy = value.translation.height
+                    let startsAtDrawerEdge = value.startLocation.x > UIScreen.main.bounds.width - 30
+                    guard dx < -72, abs(dx) > abs(dy) * 1.35,
+                          !startsAtDrawerEdge,
+                          !message.text.isEmpty || message.canRecall || message.serverID != nil
+                    else { return }
+                    swipeActionsOnly = true
+                    actionsPresented = true
+                }
+        )
         .popover(isPresented: $actionsPresented) {
             actionsMenu
         }
+        .sensoryFeedback(.selection, trigger: actionsPresented)
         .overlay {
             if isHighlighted {
                 RoundedRectangle(cornerRadius: CGFloat(theme.bubbleCornerRadius), style: .continuous)
@@ -565,82 +583,76 @@ struct MessageRow: View {
 
     private var actionsMenu: some View {
         VStack(spacing: 0) {
-            if message.canResend {
-                Button {
-                    resendAfterDismiss = true
-                    actionsPresented = false
-                } label: {
-                    Label("重发", systemImage: "arrow.clockwise")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(14)
-                }
-                .accessibilityIdentifier("message-action-resend")
-                if !message.text.isEmpty { Divider() }
-            }
             if !message.text.isEmpty {
-                Button {
+                actionButton("引用回复", symbol: "arrowshape.turn.up.left", id: "message-action-reply") {
+                    replyAfterDismiss = true
+                    actionsPresented = false
+                }
+                actionButton("复制", symbol: "doc.on.doc", id: "message-action-copy") {
                     UIPasteboard.general.string = message.text
                     actionsPresented = false
-                } label: {
-                    Label("复制", systemImage: "doc.on.doc")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(14)
                 }
-                .accessibilityIdentifier("message-action-copy")
             }
-            if message.canRecall {
-                if !message.text.isEmpty { Divider() }
-                Button(role: .destructive) {
-                    recallAfterDismiss = true
+            if !swipeActionsOnly && message.canResend {
+                actionButton("重发", symbol: "arrow.clockwise", id: "message-action-resend") {
+                    resendAfterDismiss = true
                     actionsPresented = false
-                } label: {
-                    Label("撤回", systemImage: "arrow.uturn.backward")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(14)
                 }
             }
-            if message.canSaveQuote {
-                Divider()
-                Button {
+            if !swipeActionsOnly && message.canSaveQuote {
+                actionButton(isQuoted ? "从语录拿掉" : "收进语录", symbol: isQuoted ? "bookmark.slash" : "bookmark", id: "message-action-quote") {
                     quoteAfterDismiss = true
                     actionsPresented = false
-                } label: {
-                    Label(isQuoted ? "从语录拿掉" : "收进语录", systemImage: isQuoted ? "bookmark.slash" : "bookmark")
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(14)
-                }.accessibilityIdentifier("message-action-quote")
+                }
             }
-            if message.serverID != nil && !message.isStreaming {
-                Divider()
-                Button {
+            if !swipeActionsOnly && message.serverID != nil && !message.isStreaming {
+                actionButton(isPinned ? "取消带上" : "下个窗带上", symbol: isPinned ? "pin.slash" : "pin", id: "message-action-pin") {
                     pinAfterDismiss = true
                     actionsPresented = false
+                }
+            }
+            if message.serverID != nil && !message.isStreaming {
+                Divider().padding(.horizontal, 10)
+                Button(role: .destructive) {
+                    deleteAfterDismiss = true
+                    actionsPresented = false
                 } label: {
-                    Label(isPinned ? "取消带上" : "下个窗带上", systemImage: isPinned ? "pin.slash" : "pin")
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(14)
-                }.accessibilityIdentifier("message-action-pin")
+                    Label("删除消息", systemImage: "trash")
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(height: 42)
+                        .padding(.horizontal, 13)
+                }.accessibilityIdentifier("message-action-delete")
             }
             if message.canResend {
-                Divider()
+                Divider().padding(.horizontal, 10)
                 Button(role: .destructive) {
                     discardAfterDismiss = true
                     actionsPresented = false
                 } label: {
                     Label("删掉", systemImage: "trash")
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(14)
+                        .frame(height: 42)
+                        .padding(.horizontal, 13)
                 }
                 .accessibilityIdentifier("message-action-discard")
             }
         }
-        .font(theme.font.body)
+        .font(.system(size: 15, weight: .regular))
         .buttonStyle(.plain)
-        .frame(width: 180)
+        .padding(4)
+        .frame(width: 204)
+        .background(theme.color.card, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
         .presentationCompactAdaptation(.popover)
         .onDisappear {
             notebookText = nil
             if quoteAfterDismiss {
                 quoteAfterDismiss = false
                 onSaveQuote(message)
+            }
+            if replyAfterDismiss {
+                replyAfterDismiss = false
+                NotificationCenter.default.post(name: .quoteReplyMessage, object: message.text)
             }
             if pinAfterDismiss {
                 pinAfterDismiss = false
@@ -654,10 +666,21 @@ struct MessageRow: View {
                 discardAfterDismiss = false
                 onDiscard(message)
             }
-            guard recallAfterDismiss else { return }
-            recallAfterDismiss = false
+            guard deleteAfterDismiss else { return }
+            deleteAfterDismiss = false
             onRecall(message)
         }
+    }
+
+    private func actionButton(_ title: String, symbol: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: 42)
+                .padding(.horizontal, 13)
+                .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier(id)
     }
 
     /// 121：第一个气泡（带附件、日记卡）只画在第一格；时间那一行只画在最后一格
