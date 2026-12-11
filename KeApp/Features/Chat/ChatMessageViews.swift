@@ -5,12 +5,26 @@ struct ThinkingTimelineRow: View {
     @EnvironmentObject private var theme: Theme
     /// 12-04：「 · 2 步 · 想了 14 秒」，没有就空
     var detail: String = ""
+    /// 12-06 她：「过段时间才变成想了多少」——还在想 / 在说的时候，从这一刻起每秒跳一次
+    var liveSince: Date? = nil
+    /// 12-06：还在想的时候，已经用了几次工具
+    var liveSteps: Int = 0
     let onOpen: () -> Void
 
     var body: some View {
         Button(action: onOpen) {
             HStack(spacing: theme.metric.gapS) {
-                (Text("Thinking") + Text(detail).font(theme.font.caption))
+                Group {
+                    if let liveSince, detail.isEmpty {
+                        TimelineView(.periodic(from: liveSince, by: 1)) { context in
+                            let seconds = max(0, Int(context.date.timeIntervalSince(liveSince)))
+                            (Text("Thinking") + Text(Self.liveDetail(steps: liveSteps, seconds: seconds)).font(theme.font.caption))
+                                .monospacedDigit()
+                        }
+                    } else {
+                        Text("Thinking") + Text(detail).font(theme.font.caption)
+                    }
+                }
                     .lineLimit(1)
                 Image(systemName: "chevron.up")
                     .font(theme.font.thinkingChevron)
@@ -38,6 +52,14 @@ struct ThinkingTimelineRow: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, theme.metric.thinkingHorizontalPadding)
+    }
+
+    /// 「 · 2 步 · 想了 5 秒」；还没用工具就只写秒
+    static func liveDetail(steps: Int, seconds: Int) -> String {
+        var parts: [String] = []
+        if steps > 0 { parts.append("\(steps) 步") }
+        parts.append("想了 \(seconds) 秒")
+        return parts.map { " · " + $0 }.joined()
     }
 }
 

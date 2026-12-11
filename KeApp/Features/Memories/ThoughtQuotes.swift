@@ -141,7 +141,7 @@ struct FilmQuotesView: View {
                         HStack(alignment: .firstTextBaseline) {
                             Text(Self.dayTitle(day)).font(KeFont.body(16, .semibold)).foregroundStyle(.white.opacity(0.9))
                             Spacer()
-                            Text("\(items.count) 句").font(KeFont.body(12)).foregroundStyle(.white.opacity(0.45))
+                            Text("\(items.count) 句").font(KeFont.body(12)).foregroundStyle(.white.opacity(0.55))
                         }
                         LazyVGrid(columns: columns, spacing: 12) {
                             ForEach(items) { q in
@@ -193,14 +193,14 @@ struct FilmCard: View {
                 .aspectRatio(4 / 3, contentMode: .fit)
                 .clipped()
                 Text(quote.stamp)
-                    .font(.system(size: compact ? 9 : 12, weight: .medium, design: .monospaced))
+                    .font(.system(size: compact ? 11 : 12, weight: .medium, design: .monospaced))
                     .foregroundStyle(KeColor.note)
                     .padding(compact ? 6 : 10)
             }
             VStack(alignment: .leading, spacing: compact ? 4 : 8) {
                 if !quote.her_text.isEmpty {
                     Text("她：" + quote.her_text)
-                        .font(KeFont.body(compact ? 10 : 12))
+                        .font(KeFont.body(compact ? 11 : 12))
                         .foregroundStyle(.white.opacity(0.5))
                         .lineLimit(compact ? 1 : 3)
                 }
@@ -211,7 +211,7 @@ struct FilmCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if !compact {
                     Text("\(FilmQuotesView.dayTitle(quote.day)) \(quote.time)")
-                        .font(KeFont.body(12)).foregroundStyle(.white.opacity(0.4))
+                        .font(KeFont.body(12)).foregroundStyle(.white.opacity(0.55))
                 }
             }
             .padding(compact ? 8 : 16)

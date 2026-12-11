@@ -61,6 +61,20 @@ struct TurnHow: Hashable, Codable, Sendable {
         case toolsRecorded = "tools_recorded"
     }
 
+    /// 12-06：柯刚说完、服务器那份还没拉回来时，本机先按看到的填一份（秒数、用过的工具），
+    /// 那一行不会从「想了 14 秒」退回光秃秃的 Thinking；拉回记录后换成服务器的准数
+    init(localSeconds: Int, toolRuns: [ChatToolRun]) {
+        seconds = localSeconds
+        var order: [String] = []
+        var counts: [String: (label: String, count: Int)] = [:]
+        for run in toolRuns {
+            if counts[run.name] == nil { order.append(run.name); counts[run.name] = (run.title, 0) }
+            counts[run.name]?.count += 1
+        }
+        tools = order.map { Step(name: $0, label: counts[$0]?.label ?? $0, count: counts[$0]?.count ?? 1) }
+        toolsRecorded = true
+    }
+
     init(from decoder: Decoder) throws {
         // 每一项都可有可无：服务器少给一项也不能让整批消息解不出来
         let c = try decoder.container(keyedBy: CodingKeys.self)

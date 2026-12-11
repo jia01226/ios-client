@@ -757,14 +757,14 @@ enum GalaxyInk {
 enum KeColor {
     static let paper = Color(hex: 0xFFFDFB)       // 页面底色
     static let ink = Color(hex: 0x3E2C37)         // 标题、正文、日期数字
-    static let inkSoft = Color(hex: 0x8E7A86)     // 次要字、过去的日子、星期
+    static let inkSoft = Color(hex: 0x806C78)     // 次要字、过去的日子、星期
     static let line = Color(hex: 0xEADFE4)        // 极少数必须的细线
     static let accent = Color(hex: 0xCBA2AE)      // 藕粉：唯一主色（今天、选中、主按钮、爱心、有事的点）
     static let accentSoft = Color(hex: 0xF5EEF0)  // 藕粉浅底
     static let accentText = Color(hex: 0x896170)  // 浅底上的粉色小字
     static let note = Color(hex: 0xEDB8C7)        // 奶油粉：只给提醒 / 日程卡
     static let noteSoft = Color(hex: 0xFEF5F7)
-    static let noteText = Color(hex: 0xB06D86)
+    static let noteText = Color(hex: 0x985670)
     static let night = Color(hex: 0x141826)       // 只给记忆星河、夜里日记
     static let buttonText = Color(hex: 0x674452)  // 11-30 她定：藕粉主按钮上的字（白字太轻、墨色太重）；今天的圆圈数字也用它
 }
