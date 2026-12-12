@@ -683,6 +683,16 @@ final class ChatCollectionTimelineController: UIViewController,
     private var followAfterUserScroll = false
     /// 128：「夜里日记」卡要用的点评数据（整个聊天页共用一份）
     var nightStore: NightStore?
+    /// 227：新来的气泡从说话那一侧斜着滑进来，上面的跟着同一条曲线一起被顶上去（BubbleArrival）
+    private lazy var arrival: BubbleArrivalAnimator<String> = {
+        let animator = BubbleArrivalAnimator<String>(collectionView: collectionView) { [weak self] path in
+            guard let self, self.items.indices.contains(path.item) else { return nil }
+            return self.items[path.item].id
+        }
+        animator.style = .slowSlide
+        animator.rowSpacing = Theme.shared.metric.gapM
+        return animator
+    }()
 
     /// 128：她的手指还在列表上，或者松手后还在惯性滑
     private var userIsScrolling: Bool {
@@ -865,6 +875,8 @@ final class ChatCollectionTimelineController: UIViewController,
         self.onBackgroundTap = onBackgroundTap
         self.onScrollToLatestVisibilityChanged = onScrollToLatestVisibilityChanged
 
+        // 227：换数据之前记下每个格子此刻在屏上的位置（这时下标还对着旧 items）
+        let arrivalBefore = arrival.capture()
         let oldItems = items
         let oldStreamRevision = streamRevision
         let oldHighlightedMessageID = highlightedMessageID
@@ -902,7 +914,7 @@ final class ChatCollectionTimelineController: UIViewController,
 
         // 121：一个个冒出来的气泡是插进来的新格子；拉回记录换成服务器那条时，没变的格子不碰。
         if let changes = ChatTimelineChanges.between(oldItems, newItems) {
-            apply(changes, followLatest: follow.followNow)
+            apply(changes, followLatest: follow.followNow, arrivalBefore: arrivalBefore)
         } else {
             rowHeights.prune(keeping: Set(newIDs))
             // 128：她在滑的时候不拿快照摆回去（快照是这一刻的，摆回去那一下她的手已经往上走了）
@@ -1004,7 +1016,11 @@ final class ChatCollectionTimelineController: UIViewController,
 
     /// 插新格子、删旧格子，再重画变了的格子（125：两批）；和来新消息走的是同一条路
     /// （不带动画，跟着最新时落到最底，翻旧记录时按顶部快照留在原处）。
-    private func apply(_ changes: ChatTimelineChanges, followLatest: Bool) {
+    private func apply(
+        _ changes: ChatTimelineChanges,
+        followLatest: Bool,
+        arrivalBefore: BubbleArrivalAnimator<String>.Positions? = nil
+    ) {
         guard !changes.isEmpty else {
             if followLatest { scrollToLatest(animated: false) }
             return
@@ -1042,9 +1058,27 @@ final class ChatCollectionTimelineController: UIViewController,
                     self.chatLayout.restoreContentOffset(with: positionSnapshot)
                 } else if followLatest {
                     self.scrollToLatest(animated: false)
+                    // 227：只在跟着最新、真有新格子插进来时滑（翻旧记录、拉回记录换那条都不动）
+                    if let arrivalBefore, !inserted.isEmpty {
+                        self.animateArrival(from: arrivalBefore, inserted: changes.inserted)
+                    }
                 }
             }
         }
+    }
+
+    /// 227：新插进来的那几格从说话那一侧滑进来；我的从右、柯的从左，日期之类的只跟着推
+    private func animateArrival(from before: BubbleArrivalAnimator<String>.Positions, inserted: [Int]) {
+        let entering = inserted.compactMap { items.indices.contains($0) ? items[$0] : nil }
+        let sides = Dictionary(entering.map { item -> (String, BubbleArrivalAnimator<String>.Side?) in
+            switch item.kind {
+            case .message, .segment:
+                return (item.id, item.message.sender == .me ? .trailing : .leading)
+            default:
+                return (item.id, nil)
+            }
+        }, uniquingKeysWith: { first, _ in first })
+        arrival.animate(from: before, entering: Set(sides.keys), side: { sides[$0] ?? nil })
     }
 
     private func requestFollowLatestAfterLayout() {
@@ -1150,6 +1184,7 @@ final class ChatCollectionTimelineController: UIViewController,
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        arrival.stop()
         isScrollingToLatest = false
         followsLatestByIntent = false
         publishScrollControlVisibility()
