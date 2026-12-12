@@ -6,7 +6,7 @@ import SwiftUI
 
 enum KeSettingsTab: String, CaseIterable, Identifiable {
     /// garden 是首页（名字沿用：聊天页、换窗挑选页都拿它回到首页）
-    case garden, model, effort, visits, window, text, bubbles, paper
+    case garden, model, effort, visits, reach, window, text, bubbles, paper
 
     var id: String { rawValue }
 
@@ -16,6 +16,7 @@ enum KeSettingsTab: String, CaseIterable, Identifiable {
         case .model: return "模型"
         case .effort: return "思考深度"
         case .visits: return "主动消息"
+        case .reach: return "柯怎么找我"
         case .window: return "聊天窗口"
         case .text: return "字体与字号"
         case .bubbles: return "聊天气泡"
@@ -249,8 +250,9 @@ struct KeSettingsDrawer: View {
     private var pageContent: some View {
         switch page {
         case .garden: EmptyView()
-        case .model: KeModelPage(vm: vm)
-        case .effort: KeEffortPage(store: store)
+        case .model: KeModelPage(vm: vm, store: store)
+        case .reach: KeReachPage(store: store)
+        case .effort: KeEffortPage(store: store, nextKe: vm.selectedModel == "next-ke")
         case .visits: KeVisitsPage(store: store)
         case .window: KeWindowPage(store: store, onStartPick: onStartPick)
         case .text: KeTextPage(onOpenTool: onOpenTool)
@@ -321,10 +323,16 @@ struct KeSettingsHome: View {
 
             profile
 
-            KeSettingsGroup("模型") {
-                KeSettingsRow(title: "模型", value: modelName, id: "settings-row-model") { onPick(.model) }
+            // 12-12 她：新柯和旧柯分开——新柯不走长窗、能翻旧账；旧柯走长窗，模型随便挑
+            KeSettingsGroup("和谁说话") {
+                whoPicker
+                if isNextKe {
+                    KeSettingsRow(title: "模型", value: nextKeModelName, id: "settings-row-model") { onPick(.model) }
+                } else {
+                    KeSettingsRow(title: "模型", value: modelName, id: "settings-row-model") { onPick(.model) }
+                }
                 // 11-28：额度挪到顶上粉卡里
-                KeSettingsRow(title: "思考深度", value: store.settings?.effortLevel?.title,
+                KeSettingsRow(title: "思考深度", value: isNextKe ? store.settings?.nextEffortLevel?.title : store.settings?.effortLevel?.title,
                               last: true, id: "settings-row-effort") { onPick(.effort) }
             }
 
@@ -335,6 +343,8 @@ struct KeSettingsHome: View {
                         set: { store.change(\.proactiveOn, to: $0, key: "proactive_on", wire: $0) }
                     ))
                 }
+                KeSettingsRow(title: "柯怎么找我", value: store.settings.map(reachSummary),
+                              id: "settings-row-reach") { onPick(.reach) }
                 KeSettingsRow(title: "免打扰时段", value: store.settings.map { quiet($0.quietWeekday) },
                               id: "settings-row-quiet") { onPick(.visits) }
                 KeSettingsRow(title: "夜间消息间隔", value: store.settings.map { "\($0.nightGap) 分钟" },
@@ -343,12 +353,15 @@ struct KeSettingsHome: View {
                               last: true, id: "settings-row-xhs") { onPick(.visits) }
             }
 
+            // 12-12 她：新柯没有窗口，这一组只给旧柯
+            if !isNextKe {
             KeSettingsGroup("聊天窗口") {
                 // 11-28：窗口用量挪到顶上粉卡里
                 KeSettingsRow(title: "清理窗口", id: "settings-row-wash") { onPick(.window) }
                 KeSettingsRow(title: "换新窗口", id: "settings-row-rotate", action: onStartPick)
                 KeSettingsRow(title: "已固定的对话", value: store.window.map { "\($0.pins.count) 段" },
                               last: true, id: "settings-row-pins") { onPick(.window) }
+            }
             }
 
             KeSettingsGroup("外观") {
@@ -364,6 +377,23 @@ struct KeSettingsHome: View {
                 KeSettingsRow(title: "搜索聊天记录", id: "settings-row-search") { onOpenTool(.search) }
                 // 11-17 她：「工坊和这个用不上，更多聊天工具是重合的」——两行都拿掉
                 KeSettingsRow(title: "按日期查找", last: true, id: "settings-row-dates") { onOpenTool(.dates) }
+            }
+
+            // 12-12 她：「今天别找我」放最底下；开了到明天早上 8:30 自动关
+            if let settings = store.settings {
+                KeSettingsToggleRow(title: "今天别找我", isOn: Binding(
+                    get: { store.settings?.isPaused ?? settings.isPaused },
+                    set: { on in
+                        let until = on ? Self.tomorrowMorning() : ""
+                        store.change(\.pauseUntil, to: until, key: "pause_until", wire: until)
+                    }
+                ))
+                .padding(.top, 32)
+                if settings.isPaused {
+                    Text("明天早上 8:30 自动打开")
+                        .font(KeFont.body(12))
+                        .foregroundStyle(KeColor.inkSoft)
+                }
             }
 
             Text("向右划收回")
@@ -395,21 +425,24 @@ struct KeSettingsHome: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("settings-profile")
-            HStack(spacing: 10) {
-                Button { onOpenTool(.usage) } label: {
-                    meterTile(title: "本期额度", badge: nil,
-                              value: Text(quota?.compactRemainingText ?? "—").font(KeFont.body(20, .semibold))
-                                  .foregroundStyle(quota?.isRunningLow == true ? Ink.negative : KeColor.ink),
-                              fill: quotaFill, tint: KeColor.accentText)
+            // 12-12 她：新柯没有窗口，就不放聊天窗口那格；两格并排时一样高，不要一高一矮
+            if isNextKe {
+                Button { onOpenTool(.usage) } label: { quotaTile(wide: true) }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("settings-row-quota")
+            } else {
+                HStack(alignment: .top, spacing: 12) {
+                    Button { onOpenTool(.usage) } label: { quotaTile(wide: false) }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("settings-row-quota")
+                    Button { onPick(.window) } label: {
+                        meterTile(title: "聊天窗口", badge: (windowFill ?? 0) >= 0.75 ? "快满了" : nil,
+                                  value: windowValue, fill: windowFill, tint: KeColor.accent)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("settings-row-window")
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("settings-row-quota")
-                Button { onPick(.window) } label: {
-                    meterTile(title: "聊天窗口", badge: (windowFill ?? 0) >= 0.75 ? "快满了" : nil,
-                              value: windowValue, fill: windowFill, tint: Color(hex: 0x8E78C2))
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("settings-row-window")
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(16)
@@ -444,9 +477,9 @@ struct KeSettingsHome: View {
             }
             .frame(height: 5)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white))
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white))
         .contentShape(Rectangle())
     }
 
@@ -458,11 +491,148 @@ struct KeSettingsHome: View {
         selectedOption?.displayName ?? vm.selectedModel
     }
 
-    /// 现在用的这个号还剩多少；用的不是 Claude（没额度可看）就空着
+    /// 现在用的这个号还剩多少。服务器说了这一句实际走哪个号就听它的；
+    /// 新柯（next-ke）菜单里不挂号，其实是 Claude 1 号在说话（12-12），就看 1 号。
     private var quota: ChatModelQuotaGroup? {
+        let groups = vm.modelQuotaCatalog?.groups ?? []
+        if let route = vm.modelQuotaCatalog?.currentRouteGroup, !route.isEmpty,
+           let hit = groups.first(where: { ChatModelSection.normalizedGroup($0.id) == ChatModelSection.normalizedGroup(route) }) {
+            return hit
+        }
         guard let option = selectedOption else { return nil }
-        let group = ChatModelSection.normalizedGroup(option.family ?? option.group ?? option.provider ?? "")
-        return vm.modelQuotaCatalog?.groups.first { ChatModelSection.normalizedGroup($0.id) == group }
+        let group = isNextKe ? "claude_1"
+            : ChatModelSection.normalizedGroup(option.family ?? option.group ?? option.provider ?? "")
+        return groups.first { ChatModelSection.normalizedGroup($0.id) == group }
+    }
+
+    private var isNextKe: Bool { vm.selectedModel == "next-ke" }
+
+    /// 新柯现在走的号（12-12：先只显示，能不能挑模型等服务器那边接上）
+    private var nextKeRoute: String {
+        guard let quota else { return "Claude" }
+        let n = ChatModelSection.normalizedGroup(quota.id)
+        return n.hasPrefix("claude_") ? "Claude \(n.dropFirst(7))号" : quota.label
+    }
+
+    /// 新柯自己挑的模型名（没挑过是服务器默认的 Opus 4.6）
+    private var nextKeModelName: String {
+        let id = store.settings?.nextModel ?? ""
+        let pick = id.isEmpty ? KeModelPage.nextDefaultModel : id
+        return (vm.modelOptions.first { $0.id == pick }?.displayName ?? (id.isEmpty ? "Opus 4.6" : id))
+            .replacingOccurrences(of: " · 订阅", with: "")
+    }
+
+    @AppStorage("ke.oldKe.lastModel") private var lastOldModel = ""
+
+    private var whoPicker: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 4) {
+                whoChip("新柯", on: isNextKe) {
+                    if let current = vm.selectedModel, current != "next-ke" { lastOldModel = current }
+                    Task { await vm.selectModel("next-ke") }
+                }
+                whoChip("旧柯", on: !isNextKe) {
+                    let fallback = vm.modelOptions.first { $0.id != "next-ke" && $0.isAvailable }?.id
+                    let target = vm.modelOptions.contains { $0.id == lastOldModel } ? lastOldModel : fallback
+                    if let target { Task { await vm.selectModel(target) } }
+                }
+            }
+            .padding(4)
+            .background(Capsule().fill(KeColor.accentSoft))
+            Text(isNextKe ? "不走长窗 · 原文全存，能翻旧账" : "走长窗 · 一直开着，记得刚才")
+                .font(KeFont.body(12))
+                .foregroundStyle(KeColor.accentText)
+        }
+        .padding(.top, 8).padding(.bottom, 4)
+        .disabled(vm.isSelectingModel)
+        .accessibilityIdentifier("settings-who")
+    }
+
+    private func whoChip(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: { if !on { action() } }) {
+            Text(title)
+                .font(KeFont.body(15, on ? .semibold : .regular))
+                .foregroundStyle(on ? KeColor.buttonText : KeColor.inkSoft)
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .background(Capsule().fill(on ? KeColor.accent : Color.clear))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    /// 12-12 她：额度照 Claude 自己的用量页那样，5 小时、这一周分两行，各一根细条
+    private func quotaTile(wide: Bool) -> some View {
+        let windows = Array((quota?.windows ?? []).filter { $0.usedPercent != nil }.prefix(2))
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("额度" + (quotaPlan.map { " · \($0)" } ?? ""))
+                .font(KeFont.body(12)).foregroundStyle(KeColor.inkSoft)
+            if windows.isEmpty {
+                Text(quota?.compactRemainingText ?? "—").font(KeFont.body(20, .semibold))
+                    .foregroundStyle(quota?.isRunningLow == true ? Ink.negative : KeColor.ink)
+                bar(quotaFill)
+            } else if wide {
+                // 宽的时候 5 小时和这一周左右并排，两边一样宽
+                HStack(alignment: .top, spacing: 16) {
+                    ForEach(Array(windows.enumerated()), id: \.offset) { _, w in quotaWindow(w) }
+                }
+            } else {
+                ForEach(Array(windows.enumerated()), id: \.offset) { _, w in quotaWindow(w) }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white))
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private func quotaWindow(_ w: ChatModelQuotaWindow) -> some View {
+        let used = Int(min(100, max(0, w.usedPercent ?? 0)).rounded())
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(windowName(w)).font(KeFont.body(13)).foregroundStyle(KeColor.ink)
+                Spacer(minLength: 4)
+                Text("剩 \(100 - used)%").font(KeFont.body(13, .semibold)).monospacedDigit()
+                    .foregroundStyle(used >= 90 ? Ink.negative : KeColor.ink)
+            }
+            bar(Double(100 - used) / 100)
+            Text(w.resetAt.flatMap(shortReset) ?? " ").font(KeFont.body(11)).foregroundStyle(KeColor.inkSoft)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// 卡片窄，跨天的只写日子：「18:30 恢复」「12月19日恢复」
+    private func shortReset(_ epoch: TimeInterval) -> String? {
+        guard epoch > 0 else { return nil }
+        let date = Date(timeIntervalSince1970: epoch)
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = Calendar.current.isDateInToday(date) ? "HH:mm 恢复" : "M月d日恢复"
+        return f.string(from: date)
+    }
+
+    private var quotaPlan: String? {
+        guard let quota else { return nil }
+        let id = ChatModelSection.normalizedGroup(quota.id)
+        return ChatModelSection.make(options: vm.modelOptions, groups: vm.modelGroups)
+            .first { $0.id == id }?.plan
+    }
+
+    private func windowName(_ w: ChatModelQuotaWindow) -> String {
+        if w.kind == "session" { return "5 小时" }
+        if w.kind == "week" { return "这一周" }
+        return (w.windowMinutes ?? 0) >= 1440 ? "这一周" : "5 小时"
+    }
+
+    private func bar(_ fill: Double?) -> some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(KeColor.line)
+                Capsule().fill(KeColor.accent).frame(width: g.size.width * min(1, max(0, fill ?? 0)))
+            }
+        }
+        .frame(height: 4)
     }
 
     private var windowUsage: String? {
@@ -477,6 +647,27 @@ struct KeSettingsHome: View {
 
     private var windowFill: Double? {
         store.window.map { min(1, Double($0.contextTokens) / Double(max($0.rotateAt, 1))) }
+    }
+
+    private func reachSummary(_ s: KeProactiveSettings) -> String {
+        switch s.reachMode {
+        case "slots": return "只在我挑的时段"
+        case "mixed": return "\(s.slots.filter(\.on).count) 个时段"
+        default: return "柯自己决定"
+        }
+    }
+
+    /// 明天早上 8:30（北京时间），服务器按这个时刻解开
+    static func tomorrowMorning() -> String {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Shanghai") ?? .current
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: Date()) ?? Date()
+        let at = cal.date(bySettingHour: 8, minute: 30, second: 0, of: tomorrow) ?? tomorrow
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = cal.timeZone
+        f.dateFormat = "yyyy-MM-dd HH:mm"
+        return f.string(from: at)
     }
 
     /// 「23:00-08:30」写成「23:00 – 08:30」

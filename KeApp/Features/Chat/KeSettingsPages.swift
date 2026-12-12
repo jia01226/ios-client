@@ -5,11 +5,40 @@ import SwiftUI
 
 // MARK: - 模型（各号带额度）
 
+struct KeModelAccount: Identifiable {
+    let id: String
+    let title: String
+    let section: ChatModelSection?
+    let options: [ChatModelOption]
+}
+
+private extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
+}
+
 struct KeModelPage: View {
     @ObservedObject var vm: ChatViewModel
+    @ObservedObject var store: KeWindowStore
+
+    /// 12-12：选的是新柯时，这页挑的是新柯自己的模型（存在 /api/ke/settings 的 next_model），只列 1 号 Claude 和 GPT
+    private var nextKe: Bool { vm.selectedModel == "next-ke" }
+    static let nextDefaultModel = "claude-subscription-opus-4-6"
+    private var nextPicked: String {
+        let v = store.settings?.nextModel ?? ""
+        return v.isEmpty ? Self.nextDefaultModel : v
+    }
+    private func isPicked(_ id: String) -> Bool { nextKe ? nextPicked == id : vm.selectedModel == id }
+    private func pick(_ id: String) {
+        if nextKe {
+            store.change(\.nextModel, to: id, key: "next_model", wire: id)
+        } else {
+            Task { await vm.selectModel(id) }
+        }
+    }
 
     var body: some View {
         models
+            .task { await store.loadSettings() }
             .task {
                 // 124：一打开就把各号额度也读上（30 秒内读过就用现成的），不用干等一分钟
                 await vm.loadModelSettings()
@@ -30,15 +59,75 @@ struct KeModelPage: View {
     }
 
     private var selectedName: String {
-        vm.modelOptions.first { $0.id == vm.selectedModel }?.displayName ?? vm.selectedModel ?? "还没读到"
+        if nextKe {
+            let name = vm.modelOptions.first { $0.id == nextPicked }?.displayName
+                ?? (nextPicked == Self.nextDefaultModel ? "Opus 4.6" : nextPicked)
+            return "新柯 · " + name.replacingOccurrences(of: " · 订阅", with: "")
+        }
+        return vm.modelOptions.first { $0.id == vm.selectedModel }?.displayName ?? vm.selectedModel ?? "还没读到"
+    }
+
+    // 12-12 她：「模型选择太长了，我想做折叠的那种」——每个号收成一行（名字 · 邮箱 · 额度），
+    // 点开才看到模型；一打开只展开现在用的那个号。最上面一排「常用」，长按模型加进来。
+    @State private var expanded: Set<String> = []
+    @State private var didAutoExpand = false
+    @AppStorage("ke.model.favorites") private var favoritesRaw = ""
+
+    private var favorites: [String] { favoritesRaw.split(separator: "\n").map(String.init) }
+
+    private func toggleFavorite(_ id: String) {
+        var list = favorites
+        if let i = list.firstIndex(of: id) { list.remove(at: i) } else { list.append(id) }
+        favoritesRaw = list.joined(separator: "\n")
+    }
+
+    /// 一个号一组。GPT 两个号、GLM 原来混在一个「GPT」里，这里按型号前缀拆开。
+    private var accounts: [KeModelAccount] {
+        var result: [KeModelAccount] = []
+        for section in sections where section.id != "next_ke" && !(["gpt_1", "gpt_2"].contains(section.id) && section.options.isEmpty) {
+            if section.id == "gpt" {
+                let glm = section.options.filter { $0.id.lowercased().contains("glm") }
+                let gpt = section.options.filter { !$0.id.lowercased().contains("glm") }
+                // 2 号的型号前缀是 codex2-subscription:（服务器 12-11 定的）
+                let isTwo: (ChatModelOption) -> Bool = { $0.id.lowercased().hasPrefix("codex2") }
+                let two = gpt.filter(isTwo)
+                let one = gpt.filter { !isTwo($0) }
+                // 12-12：服务器给 GPT 两个号也带了邮箱和套餐（codex_subscription / _2 两组）
+                let meta1 = sections.first { $0.id == "gpt_1" }
+                let meta2 = sections.first { $0.id == "gpt_2" }
+                if !one.isEmpty { result.append(.init(id: "gpt_1", title: "GPT 1号", section: meta1, options: one)) }
+                if !two.isEmpty { result.append(.init(id: "gpt_2", title: "GPT 2号", section: meta2, options: two)) }
+                if !glm.isEmpty { result.append(.init(id: "glm", title: "GLM", section: nil, options: glm)) }
+            } else {
+                let title = section.id.hasPrefix("claude_")
+                    ? "Claude \(section.id.dropFirst(7))号"
+                    : section.id == "deepseek" ? "DeepSeek" : section.title
+                // 12-12 她：「我不用 son」——Claude 的号只留 Opus 和 Fable
+                let options = section.id.hasPrefix("claude_")
+                    ? section.options.filter { o in
+                        let name = (o.label ?? o.id).lowercased()
+                        return name.contains("opus") || name.contains("fable")
+                    }
+                    : section.options
+                result.append(.init(id: section.id, title: title, section: section, options: options))
+            }
+        }
+        if nextKe {
+            // 新柯的嘴走 1 号 Claude 的网关，或者 GPT 那条
+            return result.filter { ["claude_1", "gpt_1", "gpt_2"].contains($0.id) }
+        }
+        return result
     }
 
     @ViewBuilder
     private var models: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("现在和你说话的：\(selectedName)")
-                .font(.system(size: 14))
-                .foregroundStyle(Ink.primary)
+        VStack(alignment: .leading, spacing: 0) {
+            Text("现在：\(selectedName)")
+                .font(KeFont.body(15, .medium))
+                .foregroundStyle(KeColor.ink)
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(KeColor.accentSoft))
                 .accessibilityIdentifier("drawer-current-model")
 
             if vm.isLoadingModels && vm.modelOptions.isEmpty {
@@ -48,44 +137,157 @@ struct KeModelPage: View {
                 }
                 .font(.system(size: 12))
                 .foregroundStyle(Ink.secondary)
+                .padding(.top, 16)
             } else if let error = vm.modelError, vm.modelOptions.isEmpty {
-                KeDrawerHint(error)
+                KeDrawerHint(error).padding(.top, 16)
                 Button("再试一次") { Task { await vm.loadModels(force: true) } }
                     .buttonStyle(KeDrawerButtonStyle())
             } else {
-                if let error = vm.modelError { KeDrawerHint("刚才没换成：\(error)") }
-                // 112 她：「之前不是两个号码吗 2个claude额度 没有了」——1、3、2 号分开列，各自带额度
-                ForEach(sections.filter { $0.id.hasPrefix("claude") }) { section in
-                    modelGroup(
-                        section.title,
-                        caption: claudeCaption(section),
-                        sections: [section],
-                        quotaID: section.id
-                    )
+                if let error = vm.modelError { KeDrawerHint("刚才没换成：\(error)").padding(.top, 8) }
+                let favs = favorites.compactMap { id in vm.modelOptions.first { $0.id == id } }
+                if !favs.isEmpty {
+                    sectionLabel("常用")
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(favs) { option in
+                                let on = isPicked(option.id)
+                                Button { pick(option.id) } label: {
+                                    Text(option.displayName)
+                                        .font(KeFont.body(13, on ? .semibold : .regular))
+                                        .foregroundStyle(on ? KeColor.buttonText : KeColor.accentText)
+                                        .padding(.horizontal, 12).padding(.vertical, 6)
+                                        .background(Capsule().fill(on ? KeColor.accent : KeColor.accentSoft))
+                                }
+                                .buttonStyle(.plain)
+                                .contextMenu { Button("从常用拿掉") { toggleFavorite(option.id) } }
+                            }
+                        }
+                    }
                 }
-                modelGroup(
-                    "GPT",
-                    caption: "不走长窗：能看到最近聊天和设定，但不是同一扇窗",
-                    sections: sections.filter { $0.id == "gpt" }
-                )
-                modelGroup(
-                    "DeepSeek",
-                    caption: "不走长窗：能看到最近聊天和设定，但不是同一扇窗",
-                    sections: sections.filter { $0.id == "deepseek" }
-                )
+                sectionLabel("账号")
+                ForEach(accounts) { account in
+                    accountGroup(account)
+                }
             }
+        }
+        .onAppear(perform: autoExpand)
+        .onChange(of: vm.modelOptions) { autoExpand() }
+    }
+
+    private func sectionLabel(_ text: String) -> some View {
+        Text(text)
+            .font(KeFont.body(12))
+            .tracking(1)
+            .foregroundStyle(KeColor.inkSoft)
+            .padding(.top, 24).padding(.bottom, 4)
+    }
+
+    private func autoExpand() {
+        guard !didAutoExpand, let current = nextKe ? nextPicked : vm.selectedModel,
+              let hit = accounts.first(where: { $0.options.contains { $0.id == current } }) else { return }
+        expanded.insert(hit.id)
+        didAutoExpand = true
+    }
+
+    private func accountGroup(_ account: KeModelAccount) -> some View {
+        let open = expanded.contains(account.id)
+        let quota = quotaGroup(account.id)
+        let notReady = account.options.isEmpty
+        let status = notReady ? (account.section?.statusMessage ?? "尚未接入") : headerQuota(quota, count: account.options.count)
+        return VStack(alignment: .leading, spacing: 0) {
+            Button {
+                guard !notReady else { return }
+                withAnimation(.easeOut(duration: 0.2)) {
+                    if open { expanded.remove(account.id) } else { expanded.insert(account.id) }
+                }
+            } label: {
+                HStack(alignment: .center, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text([account.title, account.section?.plan].compactMap { $0 }.joined(separator: " · "))
+                            .font(KeFont.body(16, .medium))
+                            .foregroundStyle(KeColor.ink)
+                        if let email = account.section?.email, !email.isEmpty {
+                            Text(email).font(KeFont.body(12)).foregroundStyle(KeColor.inkSoft).lineLimit(1)
+                        }
+                        Text(status)
+                            .font(KeFont.body(12))
+                            .monospacedDigit()
+                            .foregroundStyle(quota?.isRunningLow == true ? Ink.negative : KeColor.inkSoft)
+                    }
+                    Spacer(minLength: 8)
+                    if !notReady {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 13))
+                            .foregroundStyle(KeColor.inkSoft)
+                            .rotationEffect(.degrees(open ? 90 : 0))
+                    }
+                }
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .opacity(notReady ? 0.45 : 1)
+            .accessibilityIdentifier("drawer-account-\(account.id)")
+
+            if open {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(account.options) { option in optionRow(option) }
+                }
+                .padding(.leading, 8).padding(.bottom, 8)
+            }
+            Rectangle().fill(KeColor.line).frame(height: 1)
         }
     }
 
-    private func claudeCaption(_ section: ChatModelSection) -> String {
-        let id = section.id
-        // 11-26：先标出这个号是谁（套餐 · 邮箱），再讲这扇窗和它自己的额度
-        let identity = section.identityLine.map { "账号：\($0)\n" } ?? ""
-        let line = "柯的长窗：一直开着、记得刚才；这个号额度用完会自动换另一个，会推送告诉你"
-        guard let quota = quotaSummary(id) else { return identity + line }
-        // 124：刷新没成时留着上次的数，但要说清楚是上次的
-        let stale = vm.modelQuotaError != nil && quotaGroup(id) != nil ? "\n刚才没刷新到，这是上次读到的" : ""
-        return identity + line + "\n" + quota + stale
+    /// 号那一行的第二行小字：「剩 69% · 18:30 恢复」；没额度可读就写有几个模型
+    private func headerQuota(_ quota: ChatModelQuotaGroup?, count: Int) -> String {
+        guard let quota else { return "\(count) 个" }
+        switch quota.status {
+        case "cooldown", "auth_required", "not_configured", "unknown":
+            return quotaSummary(quota.id) ?? "\(count) 个"
+        default:
+            let left = quota.compactRemainingText
+            let tight = quota.windows.min { ($0.usedPercent ?? 0) > ($1.usedPercent ?? 0) }
+            let back = (tight?.resetAt ?? quota.resetAt).flatMap(Self.resetText)
+            return [left, back].compactMap { $0 }.joined(separator: " · ").nilIfEmpty ?? "可用"
+        }
+    }
+
+    static func resetText(_ epoch: TimeInterval) -> String? {
+        guard epoch > 0 else { return nil }
+        let date = Date(timeIntervalSince1970: epoch)
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = Calendar.current.isDateInToday(date) ? "HH:mm" : "M月d日 HH:mm"
+        return f.string(from: date) + " 恢复"
+    }
+
+    private func optionRow(_ option: ChatModelOption) -> some View {
+        let selected = isPicked(option.id)
+        let fav = favorites.contains(option.id)
+        return Button { pick(option.id) } label: {
+            HStack(spacing: 12) {
+                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                    .font(.system(size: 16))
+                    .foregroundStyle(selected ? KeColor.accent : KeColor.line)
+                Text(option.displayName.replacingOccurrences(of: " · 订阅", with: ""))
+                    .font(KeFont.body(15, selected ? .semibold : .regular))
+                    .foregroundStyle(KeColor.ink)
+                Spacer(minLength: 0)
+                if selected && vm.isSelectingModel { ProgressView().controlSize(.small) }
+            }
+            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(vm.isSelectingModel || !option.isAvailable)
+        .opacity(option.isAvailable ? 1 : 0.45)
+        .contextMenu {
+            Button(fav ? "从常用拿掉" : "加到常用") { toggleFavorite(option.id) }
+        }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("drawer-model-\(option.id)")
     }
 
     private func quotaGroup(_ id: String) -> ChatModelQuotaGroup? {
@@ -138,60 +340,19 @@ struct KeModelPage: View {
         }
     }
 
-    /// quotaID：这组是哪个 Claude 号，每一行尾巴上带这个号还剩多少（124）
-    private func modelGroup(_ title: String, caption: String, sections: [ChatModelSection], quotaID: String? = nil) -> some View {
-        let options = sections.flatMap(\.options)
-        let quota = quotaID.flatMap(quotaGroup)
-        return VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(Ink.primary)
-                .padding(.top, 8)
-            KeDrawerHint(caption)
-            if options.isEmpty {
-                KeDrawerHint(sections.first?.statusMessage ?? "尚未接入")
-                    .padding(.vertical, 6)
-            }
-            ForEach(options) { option in
-                let selected = vm.selectedModel == option.id
-                Button { Task { await vm.selectModel(option.id) } } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: selected ? "largecircle.fill.circle" : "circle")
-                            .font(.system(size: 15))
-                            .foregroundStyle(selected ? Ink.accent : Ink.line)
-                        Text(option.displayName)
-                            .font(.system(size: 15))
-                            .foregroundStyle(Ink.primary)
-                        Spacer(minLength: 0)
-                        if selected && vm.isSelectingModel { ProgressView().controlSize(.small) }
-                        // 124 她挑模型时就能看到这个号还剩多少：取 5 小时和这一周里紧的那个
-                        if let quota, let left = quota.compactRemainingText {
-                            Text(left)
-                                .font(.system(size: 12))
-                                .monospacedDigit()
-                                .foregroundStyle(quota.isRunningLow ? Ink.negative : Ink.secondary)
-                                .lineLimit(1)
-                                .fixedSize()
-                                .accessibilityLabel("额度\(left)")
-                        }
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(vm.isSelectingModel || !option.isAvailable)
-                .opacity(option.isAvailable ? 1 : 0.45)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .accessibilityIdentifier("drawer-model-\(option.id)")
-            }
-        }
-    }
 }
 
 // MARK: - 思考深度（124：柯想得多深）
 
 struct KeEffortPage: View {
     @ObservedObject var store: KeWindowStore
+    /// 12-12：新柯和旧柯各存各的思考深度
+    var nextKe = false
+
+    private var keyPath: WritableKeyPath<KeProactiveSettings, String> { nextKe ? \.nextEffort : \.effort }
+    private var wireKey: String { nextKe ? "next_effort" : "effort" }
+    private func level(_ s: KeProactiveSettings) -> KeEffort? { nextKe ? s.nextEffortLevel : s.effortLevel }
+    private func isDefault(_ s: KeProactiveSettings) -> Bool { nextKe ? s.nextEffort.isEmpty : s.effortIsDefault }
 
     var body: some View {
         effortPicker
@@ -212,10 +373,10 @@ struct KeEffortPage: View {
                 Spacer(minLength: 0)
                 if let settings = store.settings {
                     HStack(alignment: .firstTextBaseline, spacing: 2) {
-                        Text(settings.effortLevel?.title ?? settings.effort)
+                        Text(level(settings)?.title ?? settings[keyPath: keyPath])
                             .font(.system(size: 13))
                             .foregroundStyle(Ink.accent)
-                        if settings.effortIsDefault {
+                        if isDefault(settings) {
                             Text("(默认)")
                                 .font(.system(size: 11))
                                 .foregroundStyle(Ink.secondary)
@@ -242,7 +403,7 @@ struct KeEffortPage: View {
                 .foregroundStyle(Ink.secondary)
             }
 
-            KeDrawerHint("越往右想得越深、话越有心思，也越费额度、回得慢一点。只管 Claude 长窗。")
+            KeDrawerHint(nextKe ? "越往右想得越深、话越有心思，也越费额度、回得慢一点。" : "越往右想得越深、话越有心思，也越费额度、回得慢一点。只管 Claude 长窗。")
 
             if store.isSavingSettings {
                 HStack(spacing: 6) {
@@ -262,13 +423,13 @@ struct KeEffortPage: View {
 
     /// 一排五格：字＋几个小点（第几档就几个点），选中的那格垫一层浅底。
     private func effortRow(_ settings: KeProactiveSettings) -> some View {
-        let current = settings.effortLevel
+        let current = level(settings)
         return HStack(spacing: 0) {
             ForEach(KeEffort.allCases) { level in
                 let on = current == level
                 Button {
-                    guard store.settings?.effort != level.rawValue else { return }
-                    store.change(\.effort, to: level.rawValue, key: "effort", wire: level.rawValue)
+                    guard store.settings?[keyPath: keyPath] != level.rawValue else { return }
+                    store.change(keyPath, to: level.rawValue, key: wireKey, wire: level.rawValue)
                 } label: {
                     VStack(spacing: 5) {
                         Text(level.title)
@@ -295,7 +456,7 @@ struct KeEffortPage: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(level.title + (on && settings.effortIsDefault ? "，默认" : ""))
+                .accessibilityLabel(level.title + (on && isDefault(settings) ? "，默认" : ""))
                 .accessibilityAddTraits(on ? .isSelected : [])
                 .accessibilityIdentifier("drawer-effort-\(level.rawValue)")
             }

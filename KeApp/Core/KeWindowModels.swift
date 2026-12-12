@@ -13,6 +13,20 @@ struct KeProactiveSettings: Codable, Equatable, Sendable {
     /// 124：「柯想得多深」，只管 Claude 长窗。"" ＝ 跟服务器默认走（现在是 low）；
     /// 读到不认识的值也原样留着，不替她乱改。
     var effort: String
+    /// 12-12 她：新柯也能挑模型和思考深度，和旧柯的分开存。"" ＝ 跟服务器默认（Opus 4.6、省着想）。
+    var nextModel: String
+    var nextEffort: String
+    /// 12-12 她：主动消息自己挑时间。ke 全交给柯 / mixed 她划范围柯看情况 / slots 只在她挑的时段
+    var reachMode: String
+    var slots: [KeReachSlot]
+    /// 一天柯自己起意最多找几次，0 不限（吃药提醒不算）
+    var dailyMax: Int
+    /// 「今天别找我」到几点（北京时间 "yyyy-MM-dd HH:mm"），"" 没开
+    var pauseUntil: String
+    /// 上班时：soft 轻轻说 / quiet 不找 / normal 照常
+    var atWork: String
+    /// 她改过的每种班几点到几点；没写的照服务器默认
+    var shiftHours: [String: [String]]
 
     enum CodingKeys: String, CodingKey {
         case proactiveOn = "proactive_on"
@@ -21,6 +35,14 @@ struct KeProactiveSettings: Codable, Equatable, Sendable {
         case nightGap = "night_gap"
         case xhsPerDay = "xhs_per_day"
         case effort
+        case nextModel = "next_model"
+        case nextEffort = "next_effort"
+        case reachMode = "reach_mode"
+        case slots
+        case dailyMax = "daily_max"
+        case pauseUntil = "pause_until"
+        case atWork = "at_work"
+        case shiftHours = "shift_hours"
     }
 
     init(from decoder: Decoder) throws {
@@ -34,11 +56,44 @@ struct KeProactiveSettings: Codable, Equatable, Sendable {
         effort = ((try? c.decode(String.self, forKey: .effort)) ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
+        nextModel = ((try? c.decode(String.self, forKey: .nextModel)) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        nextEffort = ((try? c.decode(String.self, forKey: .nextEffort)) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        reachMode = (try? c.decode(String.self, forKey: .reachMode)) ?? "ke"
+        slots = (try? c.decode([KeReachSlot].self, forKey: .slots)) ?? []
+        dailyMax = c.lossyInt(.dailyMax) ?? 0
+        pauseUntil = (try? c.decode(String.self, forKey: .pauseUntil)) ?? ""
+        atWork = (try? c.decode(String.self, forKey: .atWork)) ?? "soft"
+        shiftHours = (try? c.decode([String: [String]].self, forKey: .shiftHours)) ?? [:]
+    }
+
+    /// 「今天别找我」现在是不是开着
+    var isPaused: Bool {
+        guard !pauseUntil.isEmpty else { return false }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "Asia/Shanghai")
+        f.dateFormat = "yyyy-MM-dd HH:mm"
+        return f.date(from: pauseUntil).map { $0 > Date() } ?? false
     }
 
     /// 124：页面上该亮哪一档。"" 亮服务器默认那档；不认识的值哪档都不亮。
     var effortLevel: KeEffort? { effort.isEmpty ? .serverDefault : KeEffort(rawValue: effort) }
     var effortIsDefault: Bool { effort.isEmpty }
+    /// 新柯那档：没挑过就是服务器默认的「省着想」（low）
+    var nextEffortLevel: KeEffort? { nextEffort.isEmpty ? .low : KeEffort(rawValue: nextEffort) }
+}
+
+/// 12-12：她划的一段可以找她的时间
+struct KeReachSlot: Codable, Equatable, Sendable, Identifiable {
+    var name: String
+    var span: String
+    var on: Bool
+    var id: String { name + span }
+
+    var wire: [String: Any] { ["name": name, "span": span, "on": on] }
 }
 
 /// 124 她：「我可以选择柯的用量，就像现在你是最高速度，柯app选不了」——
