@@ -27,6 +27,8 @@ struct KeProactiveSettings: Codable, Equatable, Sendable {
     var atWork: String
     /// 她改过的每种班几点到几点；没写的照服务器默认
     var shiftHours: [String: [String]]
+    /// 12-16 她：新柯两档，只有她自己切。chat 平时短短的 / deep 放开讲、讲透。
+    var talkMode: String
 
     enum CodingKeys: String, CodingKey {
         case proactiveOn = "proactive_on"
@@ -43,6 +45,7 @@ struct KeProactiveSettings: Codable, Equatable, Sendable {
         case pauseUntil = "pause_until"
         case atWork = "at_work"
         case shiftHours = "shift_hours"
+        case talkMode = "talk_mode"
     }
 
     init(from decoder: Decoder) throws {
@@ -67,7 +70,13 @@ struct KeProactiveSettings: Codable, Equatable, Sendable {
         pauseUntil = (try? c.decode(String.self, forKey: .pauseUntil)) ?? ""
         atWork = (try? c.decode(String.self, forKey: .atWork)) ?? "soft"
         shiftHours = (try? c.decode([String: [String]].self, forKey: .shiftHours)) ?? [:]
+        talkMode = ((try? c.decode(String.self, forKey: .talkMode)) ?? "chat")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
     }
+
+    /// 新柯现在是不是深聊档
+    var isDeepTalk: Bool { talkMode == "deep" }
 
     /// 「今天别找我」现在是不是开着
     var isPaused: Bool {

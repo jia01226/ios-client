@@ -6,6 +6,35 @@ import UIKit
 final class CompanionPreviewTransport: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    /// 12-16：/api/ke/settings 在验收里是活的——POST 改了什么就记住什么
+    nonisolated(unsafe) static var keSettings: [String: Any] = {
+        let seed = #"{"proactive_on":true,"quiet_weekday":"23:00-08:30","quiet_weekend":"23:00-10:30","night_gap":40,"xhs_per_day":5,"effort":"","next_model":"","next_effort":"","reach_mode":"mixed","slots":[{"name":"早上","span":"08:30-10:00","on":true},{"name":"午休","span":"12:00-13:30","on":true},{"name":"晚上","span":"19:00-22:30","on":true}],"daily_max":5,"pause_until":"","at_work":"soft","shift_hours":{},"talk_mode":"chat"}"#
+        return (try? JSONSerialization.jsonObject(with: Data(seed.utf8))) as? [String: Any] ?? [:]
+    }()
+
+    static func jsonBody(of request: URLRequest) -> [String: Any]? {
+        var data = request.httpBody
+        if data == nil, let stream = request.httpBodyStream {
+            stream.open(); defer { stream.close() }
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            var collected = Data()
+            while stream.hasBytesAvailable {
+                let n = stream.read(&buffer, maxLength: buffer.count)
+                if n <= 0 { break }
+                collected.append(buffer, count: n)
+            }
+            data = collected
+        }
+        guard let data else { return nil }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    }
+
+    static func json(_ object: [String: Any]) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: object) else { return "{}" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
     override func startLoading() {
         let path = request.url?.path ?? ""
         if path.hasSuffix("/uploads/companion-preview.png"), let data = Self.previewPhoto.pngData() {
@@ -46,14 +75,20 @@ final class CompanionPreviewTransport: URLProtocol {
         else if path.hasSuffix("/diary/delete"), ProcessInfo.processInfo.arguments.contains("-ui-test-diary-failure") {
             code = 503; body = #"{"error":"preview failure"}"#
         }
+        else if path.hasSuffix("/api/ke/settings") {
+            // 12-16：设置页的开关验收——POST 的字段记住、再回给页面，不然 450 毫秒后又被假回执弹回去
+            code = 200
+            if request.httpMethod == "POST", let patch = Self.jsonBody(of: request) {
+                Self.keSettings.merge(patch) { _, new in new }
+            }
+            body = Self.json(Self.keSettings)
+        }
         else if request.httpMethod == "POST" { code = 200; body = #"{"ok":true,"id":99}"# }
         else {
             code = 200
             switch path {
             case let p where p.hasSuffix("/api/sessions/active"):
                 body = #"{"id":1,"model":"next-ke"}"#
-            case let p where p.hasSuffix("/api/ke/settings"):
-                body = #"{"proactive_on":true,"quiet_weekday":"23:00-08:30","quiet_weekend":"23:00-10:30","night_gap":40,"xhs_per_day":5,"effort":"","next_model":"","next_effort":"","reach_mode":"mixed","slots":[{"name":"早上","span":"08:30-10:00","on":true},{"name":"午休","span":"12:00-13:30","on":true},{"name":"晚上","span":"19:00-22:30","on":true}],"daily_max":5,"pause_until":"","at_work":"soft","shift_hours":{}}"#
             case let p where p.hasSuffix("/api/models"):
                 body = #"{"models": ["next-ke", "claude-subscription:Opus 5.5", "claude-subscription:Fable 5.1", "claude-subscription:Sonnet 5.5（省额度）", "claude-subscription:Opus 4.6", "claude2-subscription:Opus 5.5", "claude2-subscription:Sonnet 5.5", "codex-subscription:GPT-6.2-Sol", "codex2-subscription:GPT-6.2-Sol", "codex-subscription:GPT-6.2-Astra", "codex2-subscription:GPT-6.2-Astra", "glm-5.3", "deepseek-v4-pro"], "default": "next-ke", "options": [{"id": "next-ke", "label": "新柯 · 记忆版", "group": "next_ke"}, {"id": "claude-subscription:Opus 5.5", "label": "Opus 5.5 · 订阅", "group": "claude_1"}, {"id": "claude-subscription:Fable 5.1", "label": "Fable 5.1 · 订阅", "group": "claude_1"}, {"id": "claude-subscription:Sonnet 5.5（省额度）", "label": "Sonnet 5.5（省额度） · 订阅", "group": "claude_1"}, {"id": "claude-subscription:Opus 4.6", "label": "Opus 4.6 · 订阅", "group": "claude_1"}, {"id": "claude2-subscription:Opus 5.5", "label": "Opus 5.5 · 订阅", "group": "claude_2"}, {"id": "claude2-subscription:Sonnet 5.5", "label": "Sonnet 5.5 · 订阅", "group": "claude_2"}, {"id": "codex-subscription:GPT-6.2-Sol", "label": "GPT-6.2-Sol · 1号 · 订阅", "group": "gpt"}, {"id": "codex2-subscription:GPT-6.2-Sol", "label": "GPT-6.2-Sol · 2号 · 订阅", "group": "gpt"}, {"id": "codex-subscription:GPT-6.2-Astra", "label": "GPT-6.2-Astra · 1号 · 订阅", "group": "gpt"}, {"id": "codex2-subscription:GPT-6.2-Astra", "label": "GPT-6.2-Astra · 2号 · 订阅", "group": "gpt"}, {"id": "glm-5.3", "label": "GLM 5.3", "group": "gpt"}, {"id": "deepseek-v4-pro", "label": "V4 Pro", "group": "deepseek"}], "groups": [{"id": "claude_1", "label": "Claude 1", "email": "max@example.com", "plan": "Max"}, {"id": "claude_3", "label": "Claude 3", "email": "pro3@example.com", "plan": "Pro", "configured": false, "available": false, "message": "尚未接入"}, {"id": "claude_2", "label": "Claude 2", "email": "pro2@example.com", "plan": "Pro"}]}"#
             case let p where p.hasSuffix("/api/model-quotas"):

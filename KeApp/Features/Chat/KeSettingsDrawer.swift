@@ -333,7 +333,18 @@ struct KeSettingsHome: View {
                 }
                 // 11-28：额度挪到顶上粉卡里
                 KeSettingsRow(title: "思考深度", value: isNextKe ? store.settings?.nextEffortLevel?.title : store.settings?.effortLevel?.title,
-                              last: true, id: "settings-row-effort") { onPick(.effort) }
+                              last: !isNextKe, id: "settings-row-effort") { onPick(.effort) }
+                // 12-16 她：新柯两档，她自己切。开＝深聊（放开讲、讲透），关＝日常（短短的）。聊天里发「深聊」「日常」也能切
+                if isNextKe, let settings = store.settings {
+                    KeSettingsToggleRow(title: "深聊", isOn: Binding(
+                        get: { store.settings?.isDeepTalk ?? settings.isDeepTalk },
+                        set: { on in
+                            let mode = on ? "deep" : "chat"
+                            store.change(\.talkMode, to: mode, key: "talk_mode", wire: mode)
+                        }
+                    ), last: true)
+                    .accessibilityIdentifier("settings-row-talk-mode")
+                }
             }
 
             KeSettingsGroup("主动消息") {
