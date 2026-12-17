@@ -20,9 +20,9 @@ struct KeModelPage: View {
     @ObservedObject var vm: ChatViewModel
     @ObservedObject var store: KeWindowStore
 
-    /// 12-12：选的是新柯时，这页挑的是新柯自己的模型（存在 /api/ke/settings 的 next_model），只列 1 号 Claude 和 GPT
+    /// 12-12：选的是新柯时，这页挑的是新柯自己的模型（存在 /api/ke/settings 的 next_model），可选 Claude 1 号、GPT 和 DeepSeek
     private var nextKe: Bool { vm.selectedModel == "next-ke" }
-    static let nextDefaultModel = "claude-subscription-opus-4-6"
+    static let nextDefaultModel = "deepseek-v4-pro"
     private var nextPicked: String {
         let v = store.settings?.nextModel ?? ""
         return v.isEmpty ? Self.nextDefaultModel : v
@@ -61,7 +61,7 @@ struct KeModelPage: View {
     private var selectedName: String {
         if nextKe {
             let name = vm.modelOptions.first { $0.id == nextPicked }?.displayName
-                ?? (nextPicked == Self.nextDefaultModel ? "Opus 4.6" : nextPicked)
+                ?? (nextPicked == Self.nextDefaultModel ? "DeepSeek V4 Pro" : nextPicked)
             return "新柯 · " + name.replacingOccurrences(of: " · 订阅", with: "")
         }
         return vm.modelOptions.first { $0.id == vm.selectedModel }?.displayName ?? vm.selectedModel ?? "还没读到"
@@ -113,8 +113,7 @@ struct KeModelPage: View {
             }
         }
         if nextKe {
-            // 新柯的嘴走 1 号 Claude 的网关，或者 GPT 那条
-            return result.filter { ["claude_1", "gpt_1", "gpt_2"].contains($0.id) }
+            return result.filter { ["claude_1", "gpt_1", "gpt_2", "deepseek"].contains($0.id) }
         }
         return result
     }

@@ -505,6 +505,7 @@ struct KeSettingsHome: View {
     /// 现在用的这个号还剩多少。服务器说了这一句实际走哪个号就听它的；
     /// 新柯（next-ke）菜单里不挂号，其实是 Claude 1 号在说话（12-12），就看 1 号。
     private var quota: ChatModelQuotaGroup? {
+        if isNextKe && ((store.settings?.nextModel ?? "").isEmpty ? KeModelPage.nextDefaultModel : (store.settings?.nextModel ?? "")).hasPrefix("deepseek") { return nil }
         let groups = vm.modelQuotaCatalog?.groups ?? []
         if let route = vm.modelQuotaCatalog?.currentRouteGroup, !route.isEmpty,
            let hit = groups.first(where: { ChatModelSection.normalizedGroup($0.id) == ChatModelSection.normalizedGroup(route) }) {
@@ -529,7 +530,7 @@ struct KeSettingsHome: View {
     private var nextKeModelName: String {
         let id = store.settings?.nextModel ?? ""
         let pick = id.isEmpty ? KeModelPage.nextDefaultModel : id
-        return (vm.modelOptions.first { $0.id == pick }?.displayName ?? (id.isEmpty ? "Opus 4.6" : id))
+        return (vm.modelOptions.first { $0.id == pick }?.displayName ?? (id.isEmpty ? "DeepSeek V4 Pro" : id))
             .replacingOccurrences(of: " · 订阅", with: "")
     }
 
