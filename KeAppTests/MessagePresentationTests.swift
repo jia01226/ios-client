@@ -389,7 +389,7 @@ final class MessagePresentationTests: XCTestCase {
         let events = try APIClient.parseStreamPayload(
             #"{"done":true,"assistant_message_id":7,"status":"done","segments":["先过来。","再慢慢说。"]}"#
         )
-        guard case let .completed(id, _, status, _, _, _, segments) = events.last else {
+        guard case let .completed(id, _, status, _, _, _, segments, _) = events.last else {
             return XCTFail("应该解析出完成事件")
         }
         XCTAssertEqual(id, 7)
@@ -397,7 +397,7 @@ final class MessagePresentationTests: XCTestCase {
         XCTAssertEqual(segments, ["先过来。", "再慢慢说。"])
 
         let old = try APIClient.parseStreamPayload(#"{"done":true,"assistant_message_id":8,"status":"done"}"#)
-        guard case let .completed(_, _, _, _, _, _, none) = old.last else { return XCTFail("应该解析出完成事件") }
+        guard case let .completed(_, _, _, _, _, _, none, _) = old.last else { return XCTFail("应该解析出完成事件") }
         XCTAssertNil(none)
     }
 

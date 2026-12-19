@@ -89,6 +89,8 @@ extension APIClient: MemoryGardenAPI {}
     private let api: any MemoryGardenAPI
     /// 107：点开记忆不再转圈——上次拿到的先摆上，后台再刷新
     private static var cache: (flowers: [MemoryFlower], categories: [String])?
+    /// 只给测试用：忘掉上次拿到的那份，模拟第一次打开
+    static func forgetCache() { cache = nil }
     init(api: any MemoryGardenAPI) {
         self.api = api
         if let c = Self.cache { flowers = c.flowers; categories = c.categories; loaded = true }
