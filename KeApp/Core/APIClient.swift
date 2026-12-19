@@ -233,6 +233,13 @@ struct ChatModelSection: Identifiable, Hashable, Sendable {
 
     /// 顺序按她定的接力优先级：1 号 Max → 3 号 → 2 号。
     static let orderedIDs = ["claude_1", "claude_3", "claude_2", "gpt", "gpt_1", "gpt_2", "deepseek", "next_ke"]
+    /// 12-19 她：「claude2 号可以清了，没有号了，号坏了」——服务器就算还返回 2 号的模型和元数据，App 也不列出来。
+    static let retiredSectionIDs: Set<String> = ["claude_2"]
+
+    /// 这个型号属于已经不要了的号（2 号）
+    static func isRetired(_ option: ChatModelOption) -> Bool {
+        retiredSectionIDs.contains(sectionID(for: option))
+    }
 
     /// 「Max · jaspervance42@proton.me」这种一行字；没读到就不显示。
     var identityLine: String? {
@@ -248,11 +255,12 @@ struct ChatModelSection: Identifiable, Hashable, Sendable {
         groups: [ChatModelGroup] = []
     ) -> [ChatModelSection] {
         var metadata: [String: ChatModelGroup] = [:]
-        for group in groups {
+        for group in groups where !retiredSectionIDs.contains(normalizedGroup(group.id)) {
             metadata[normalizedGroup(group.id)] = group
         }
-        // 135 她：「把 fable 给我接上吧，app 里面没有这个选项」——以前藏起来了，现在放出来
-        let visibleOptions = options
+        // 135 她：「把 fable 给我接上吧，app 里面没有这个选项」——以前藏起来了，现在放出来；
+        // 12-19 起只藏已经不要了的 2 号
+        let visibleOptions = options.filter { !isRetired($0) }
         let grouped = Dictionary(grouping: visibleOptions) { sectionID(for: $0) }
         let titles = [
             "claude_1": "Claude 1",
@@ -266,7 +274,8 @@ struct ChatModelSection: Identifiable, Hashable, Sendable {
         ]
 
         let availableIDs = orderedIDs.filter { id in
-            id == "gpt" || id == "deepseek" || grouped[id] != nil || metadata[id] != nil
+            !retiredSectionIDs.contains(id)
+                && (id == "gpt" || id == "deepseek" || grouped[id] != nil || metadata[id] != nil)
         }
         return availableIDs.map { id in
             let rows = grouped[id] ?? []
