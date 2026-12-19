@@ -93,7 +93,8 @@ struct KeModelPage: View {
                 let two = gpt.filter(isTwo)
                 let one = gpt.filter { !isTwo($0) }
                 // 12-12：服务器给 GPT 两个号也带了邮箱和套餐（codex_subscription / _2 两组）
-                let meta1 = sections.first { $0.id == "gpt_1" }
+                // 服务器只给一组 GPT 元数据时，邮箱和套餐就在 gpt 这一栏上
+                let meta1 = sections.first { $0.id == "gpt_1" } ?? section
                 let meta2 = sections.first { $0.id == "gpt_2" }
                 if !one.isEmpty { result.append(.init(id: "gpt_1", title: "GPT 1号", section: meta1, options: one)) }
                 if !two.isEmpty { result.append(.init(id: "gpt_2", title: "GPT 2号", section: meta2, options: two)) }

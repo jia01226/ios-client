@@ -91,16 +91,20 @@ struct KeDrawerOverlay<Content: View>: View {
             let shown = isOpen ? max(0, width - closingDrag) : min(width, max(0, pull))
             let progress = width > 0 ? shown / width : 0
             ZStack(alignment: .trailing) {
-                Ink.primary.opacity(0.22 * progress)
-                    .ignoresSafeArea()
-                    .contentShape(Rectangle())
-                    .onTapGesture { close() }
-                    .allowsHitTesting(isOpen)
-                    .accessibilityElement()
-                    .accessibilityLabel("收起设置，回到聊天")
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityAction { close() }
-                    .accessibilityHidden(!isOpen)
+                // 12-19：收起、也没在拉的时候整块不要——`accessibilityHidden` 在 iOS 26 上拦不住它
+                // 被当成一个盖住整页聊天的按钮（UI 测试点不到 Thinking，旁白也会先摸到它）
+                if isOpen || shown > 0 {
+                    Ink.primary.opacity(0.22 * progress)
+                        .ignoresSafeArea()
+                        .contentShape(Rectangle())
+                        .onTapGesture { close() }
+                        .allowsHitTesting(isOpen)
+                        .accessibilityElement()
+                        .accessibilityLabel("收起设置，回到聊天")
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityAction { close() }
+                        .accessibilityHidden(!isOpen)
+                }
 
                 // 一直留在层级里，只是推到屏幕外：这样收回时也有滑出去的动画。
                 KeDrawerContentHost(key: contentKey, content: content())

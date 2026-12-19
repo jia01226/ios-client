@@ -253,9 +253,7 @@ struct ChatModelSection: Identifiable, Hashable, Sendable {
         }
         // 135 她：「把 fable 给我接上吧，app 里面没有这个选项」——以前藏起来了，现在放出来
         let visibleOptions = options
-        let grouped = Dictionary(grouping: visibleOptions) {
-            $0.id == "next-ke" ? "next_ke" : normalizedGroup($0.group ?? $0.provider ?? $0.family ?? "")
-        }
+        let grouped = Dictionary(grouping: visibleOptions) { sectionID(for: $0) }
         let titles = [
             "claude_1": "Claude 1",
             "claude_3": "Claude 3",
@@ -297,6 +295,13 @@ struct ChatModelSection: Identifiable, Hashable, Sendable {
         }
     }
 
+    /// 一个型号归哪一栏。12-19：服务器的 `family` 就是「哪个号」（claude_1 / claude_2 / gpt / deepseek），
+    /// 两个 Claude 号的 `group` 都写 claude_subscription，所以先看 family，没有 family 的旧服务器再看 group / provider。
+    static func sectionID(for option: ChatModelOption) -> String {
+        if option.id == "next-ke" { return "next_ke" }
+        return normalizedGroup(option.family ?? option.group ?? option.provider ?? "")
+    }
+
     static func normalizedGroup(_ rawValue: String) -> String {
         let value = rawValue.lowercased().replacingOccurrences(of: "-", with: "_")
         // 11-26：3 号（Mignon 的 Pro）单独一栏；顺序由 orderedIDs 按 1→3→2 给出
@@ -306,8 +311,10 @@ struct ChatModelSection: Identifiable, Hashable, Sendable {
             || value.contains("claude_subscription") { return "claude_1" }
         if value.contains("deepseek") || value == "dpsk" { return "deepseek" }
         if value == "next_ke" || value == "nextke" { return "next_ke" }
+        // 生产服务器的 codex 订阅只有一组（codex_subscription），就是 GPT 栏；
+        // gpt_1 / gpt_2 / codex_subscription_2 只在服务器明确分了两个号时才出现
         if value.contains("codex_subscription_2") || value == "gpt_2" { return "gpt_2" }
-        if value.contains("codex_subscription") || value == "gpt_1" { return "gpt_1" }
+        if value == "gpt_1" { return "gpt_1" }
         if value.contains("codex") || value.contains("gpt") { return "gpt" }
         return "gpt"
     }

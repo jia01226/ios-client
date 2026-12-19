@@ -96,6 +96,43 @@ final class ModelSelectionTests: XCTestCase {
         XCTAssertTrue(sections.flatMap(\.options).contains { $0.id.contains("fable") })   // 135 起 Fable 显示
     }
 
+    /// 12-19：生产服务器两个 Claude 号的 group 都是 claude_subscription，靠 family 分号；codex 订阅在 GPT 栏
+    func testProductionShapedOptionsSplitClaudeAccountsByFamilyAndKeepCodexUnderGPT() {
+        let options = [
+            ChatModelOption(
+                id: "claude-subscription-fable-5-1", provider: "claude_subscription", label: "Fable 5.1",
+                description: nil, group: "claude_subscription", family: "claude_1", available: true
+            ),
+            ChatModelOption(
+                id: "claude2-subscription-fable-5-1", provider: "claude_subscription", label: "Fable 5.1",
+                description: nil, group: "claude_subscription", family: "claude_2", available: true
+            ),
+            ChatModelOption(
+                id: "claude2-subscription-haiku", provider: "claude_subscription", label: "Haiku 4.5",
+                description: nil, group: "claude_subscription_backup", family: "claude_2", available: true
+            ),
+            ChatModelOption(
+                id: "codex-subscription:gpt-6.3-astra", provider: "codex_subscription", label: "GPT-6.3 Astra",
+                description: nil, group: "codex_subscription", family: "gpt", available: true
+            ),
+            ChatModelOption(
+                id: "deepseek-v4-pro", provider: "deepseek", label: "V4 Pro",
+                description: nil, group: "deepseek", family: "deepseek", available: true
+            ),
+        ]
+        let groups = ["claude_1", "claude_2", "gpt", "deepseek"].map {
+            ChatModelGroup(id: $0, label: $0, available: true, configured: true, message: "", email: nil, plan: nil)
+        }
+
+        let sections = ChatModelSection.make(options: options, groups: groups)
+
+        XCTAssertEqual(sections.map(\.id), ["claude_1", "claude_2", "gpt", "deepseek"])
+        XCTAssertEqual(sections[0].options.map(\.id), ["claude-subscription-fable-5-1"])
+        XCTAssertEqual(sections[1].options.map(\.id), ["claude2-subscription-fable-5-1", "claude2-subscription-haiku"])
+        XCTAssertEqual(sections[2].options.map(\.id), ["codex-subscription:gpt-6.3-astra"])
+        XCTAssertEqual(sections[3].options.map(\.id), ["deepseek-v4-pro"])
+    }
+
     func testUnavailableClaudeMetadataKeepsItsSectionVisible() {
         let groups = [
             ChatModelGroup(
