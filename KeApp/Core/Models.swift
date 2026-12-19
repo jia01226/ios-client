@@ -110,6 +110,7 @@ struct TurnCacheUsage: Hashable, Codable, Sendable {
     var cacheCreation1hTokens: Int = 0
     var cacheCreation5mTokens: Int = 0
     var cacheTTLAvailable: Bool = false
+    var cacheObserved: Bool? = nil
 
     enum CodingKeys: String, CodingKey {
         case requests
@@ -119,6 +120,7 @@ struct TurnCacheUsage: Hashable, Codable, Sendable {
         case cacheCreation1hTokens = "cache_creation_1h_tokens"
         case cacheCreation5mTokens = "cache_creation_5m_tokens"
         case cacheTTLAvailable = "cache_ttl_available"
+        case cacheObserved = "cache_observed"
     }
 
     private static func number(_ value: Int) -> String {
@@ -126,10 +128,14 @@ struct TurnCacheUsage: Hashable, Codable, Sendable {
     }
 
     var compactLine: String {
-        "缓存读 \(Self.number(cacheReadTokens)) · 新建 \(Self.number(cacheCreationTokens)) · 未缓存 \(Self.number(uncachedInputTokens))"
+        if cacheObserved == false { return "缓存读数：这轮没拿到" }
+        return "缓存读 \(Self.number(cacheReadTokens)) · 新建 \(Self.number(cacheCreationTokens)) · 未缓存 \(Self.number(uncachedInputTokens))"
     }
 
     var detailLines: [String] {
+        if cacheObserved == false {
+            return ["这轮没有收到缓存读数", "本轮模型调用：\(requests) 次"]
+        }
         var lines = [
             "缓存读取：\(Self.number(cacheReadTokens)) tokens",
             "缓存新建：\(Self.number(cacheCreationTokens)) tokens",
