@@ -61,11 +61,11 @@ final class ModelSelectionTests: XCTestCase {
             groups: catalog.groups ?? []
         )
 
-        XCTAssertEqual(sections.map(\.id), ["claude_1", "claude_2", "gpt", "deepseek"])
-        XCTAssertEqual(sections.map(\.title), ["Claude 1", "Claude 2", "GPT", "DPSK"])
-        XCTAssertEqual(sections.map { $0.options.count }, [1, 1, 1, 1])
+        // 12-19 起 2 号不再显示，服务器返回了也不列
+        XCTAssertEqual(sections.map(\.id), ["claude_1", "gpt", "deepseek"])
+        XCTAssertEqual(sections.map(\.title), ["Claude 1", "GPT", "DPSK"])
+        XCTAssertEqual(sections.map { $0.options.count }, [1, 1, 1])
         XCTAssertEqual(sections[0].options.first?.id, "claude-subscription-opus-5")
-        XCTAssertEqual(sections[1].options.first?.id, "claude2-subscription-opus-5")
     }
 
     func testClaudeOptionsCreateAVisibleSectionWithFable() {
@@ -96,24 +96,86 @@ final class ModelSelectionTests: XCTestCase {
         XCTAssertTrue(sections.flatMap(\.options).contains { $0.id.contains("fable") })   // 135 起 Fable 显示
     }
 
+    /// 12-19：生产服务器两个 Claude 号的 group 都是 claude_subscription，靠 family 分号；codex 订阅在 GPT 栏
+    func testProductionShapedOptionsSplitClaudeAccountsByFamilyAndKeepCodexUnderGPT() {
+        let options = [
+            ChatModelOption(
+                id: "claude-subscription-fable-5-1", provider: "claude_subscription", label: "Fable 5.1",
+                description: nil, group: "claude_subscription", family: "claude_1", available: true
+            ),
+            ChatModelOption(
+                id: "claude2-subscription-fable-5-1", provider: "claude_subscription", label: "Fable 5.1",
+                description: nil, group: "claude_subscription", family: "claude_2", available: true
+            ),
+            ChatModelOption(
+                id: "claude2-subscription-haiku", provider: "claude_subscription", label: "Haiku 4.5",
+                description: nil, group: "claude_subscription_backup", family: "claude_2", available: true
+            ),
+            ChatModelOption(
+                id: "codex-subscription:gpt-6.3-astra", provider: "codex_subscription", label: "GPT-6.3 Astra",
+                description: nil, group: "codex_subscription", family: "gpt", available: true
+            ),
+            ChatModelOption(
+                id: "deepseek-v4-pro", provider: "deepseek", label: "V4 Pro",
+                description: nil, group: "deepseek", family: "deepseek", available: true
+            ),
+        ]
+        let groups = ["claude_1", "claude_2", "gpt", "deepseek"].map {
+            ChatModelGroup(id: $0, label: $0, available: true, configured: true, message: "", email: nil, plan: nil)
+        }
+
+        let sections = ChatModelSection.make(options: options, groups: groups)
+
+        XCTAssertEqual(sections.map(\.id), ["claude_1", "gpt", "deepseek"])
+        XCTAssertEqual(sections[0].options.map(\.id), ["claude-subscription-fable-5-1"])
+        XCTAssertEqual(sections[1].options.map(\.id), ["codex-subscription:gpt-6.3-astra"])
+        XCTAssertEqual(sections[2].options.map(\.id), ["deepseek-v4-pro"])
+        XCTAssertFalse(sections.flatMap(\.options).contains { $0.id.hasPrefix("claude2-") }, "2 号的型号一个都不能漏出来")
+    }
+
     func testUnavailableClaudeMetadataKeepsItsSectionVisible() {
         let groups = [
             ChatModelGroup(
-                id: "claude_2", label: "Claude 2", available: false,
+                id: "claude_3", label: "Claude 3", available: false,
                 configured: true, message: "额度冷却中", email: nil, plan: nil
             )
         ]
         let option = ChatModelOption(
-            id: "claude2-subscription-opus-5", provider: "claude_subscription",
+            id: "claude3-subscription-opus-5", provider: "claude_subscription",
             label: "Opus 5", description: nil, group: "claude_subscription",
-            family: "claude_2", available: false
+            family: "claude_3", available: false
         )
 
         let sections = ChatModelSection.make(options: [option], groups: groups)
 
-        XCTAssertEqual(sections.map(\.id), ["claude_2", "gpt", "deepseek"])
+        XCTAssertEqual(sections.map(\.id), ["claude_3", "gpt", "deepseek"])
         XCTAssertEqual(sections[0].options.map(\.id), [option.id])
         XCTAssertFalse(sections[0].isAvailable)
+    }
+
+    /// 12-19 她：「claude2 号可以清了，号坏了」——服务器还返回 2 号的模型和元数据，App 也不显示；1 号不能跟着藏
+    func testRetiredClaude2IsHiddenEvenWhenServerStillReturnsIt() {
+        let groups = [
+            ChatModelGroup(id: "claude_1", label: "Claude 1", available: true, configured: true, message: "", email: nil, plan: nil),
+            ChatModelGroup(id: "claude_2", label: "Claude 2", available: true, configured: true, message: "", email: nil, plan: nil),
+        ]
+        let options = [
+            ChatModelOption(
+                id: "claude-subscription-fable-5-1", provider: "claude_subscription", label: "Fable 5.1",
+                description: nil, group: "claude_subscription", family: "claude_1", available: true
+            ),
+            ChatModelOption(
+                id: "claude2-subscription-fable-5-1", provider: "claude_subscription", label: "Fable 5.1",
+                description: nil, group: "claude_subscription", family: "claude_2", available: true
+            ),
+        ]
+
+        let sections = ChatModelSection.make(options: options, groups: groups)
+
+        XCTAssertEqual(sections.map(\.id), ["claude_1", "gpt", "deepseek"])
+        XCTAssertEqual(sections[0].options.map(\.id), ["claude-subscription-fable-5-1"])
+        XCTAssertTrue(ChatModelSection.isRetired(options[1]))
+        XCTAssertFalse(ChatModelSection.isRetired(options[0]))
     }
 
     func testQuotaCatalogKeepsUnknownClaudePercentagesAndProviderGPTWindow() throws {

@@ -1527,11 +1527,17 @@ final class ChatViewModel: ObservableObject {
                     )
                 }
                 : catalog.options
+            // 12-19 她：2 号坏了不要了——服务器还给也不进列表
+            modelOptions.removeAll(where: ChatModelSection.isRetired)
             modelGroups = catalog.groups ?? []
             lastModelsLoad = Date()
             let availableModelIDs = Set(modelOptions.map(\.id))
             if selectedModel == nil || !availableModelIDs.contains(selectedModel ?? "") {
-                selectedModel = catalog.default
+                // 旧设置里存的是 2 号的模型、或服务器默认仍指着 2 号时，安全回到 1 号
+                let fallback = modelOptions.first {
+                    ChatModelSection.sectionID(for: $0) == "claude_1" && $0.isAvailable
+                } ?? modelOptions.first(where: \.isAvailable) ?? modelOptions.first
+                selectedModel = availableModelIDs.contains(catalog.default) ? catalog.default : (fallback?.id ?? catalog.default)
             }
         } catch {
             modelError = error.localizedDescription

@@ -77,9 +77,12 @@ private actor GardenFake: MemoryGardenAPI {
         await store.load()
         XCTAssertEqual(store.flowers[0].state, "bloom")
         XCTAssertNotNil(store.error)
+        // 第一次打开（本机还没有上次那份）就断网：不能摆成「花园是空的」
+        MemoryGardenStore.forgetCache()
         let empty = MemoryGardenStore(api: api)
         await empty.load()
         XCTAssertFalse(empty.loaded, "Network error is not an empty garden.")
+        XCTAssertNotNil(empty.error)
     }
 }
 
