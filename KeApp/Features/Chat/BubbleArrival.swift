@@ -1,5 +1,6 @@
 // 12-12 她要的：新消息从说话那一侧斜着滑进来，上面的气泡跟着同一条曲线一起被顶上去，不跳。
-// 原样搬自 https://github.com/Elias-0202/BubbleArrival（Sources/BubbleArrival/BubbleArrival.swift），未改动。
+// 搬自 https://github.com/Elias-0202/BubbleArrival（Sources/BubbleArrival/BubbleArrival.swift）。
+// 12-19 改了一处：加 `outgoingFromComposer`，你发出去的那几行（单行、多行都算）从输入栏那儿起飞，不是从下一行顶上来。
 // 许可：PolyForm Noncommercial License 1.0.0 — https://polyformproject.org/licenses/noncommercial/1.0.0
 // Required Notice: Copyright (c) 2026 Celeste & Atlas
 
@@ -49,6 +50,8 @@ public final class BubbleArrivalAnimator<ItemID: Hashable> {
     public var fadeEnd: Double = 0.6
     /// Vertical gap between rows, used only when no old row is visible to measure the push.
     public var rowSpacing: CGFloat = 6
+    /// Outgoing rows start beside the composer, including every row of a multiline send.
+    public var outgoingFromComposer = false
 
     private weak var collectionView: UICollectionView?
     private let itemID: (IndexPath) -> ItemID?
@@ -123,7 +126,13 @@ public final class BubbleArrivalAnimator<ItemID: Hashable> {
             let end = cell.layer.position.y
             let startY: CGFloat
             if let was = before.screenY[id] { startY = was + offset }
-            else if entering.contains(id) { startY = end + push }
+            else if entering.contains(id) {
+                if outgoingFromComposer, side(id) == .trailing {
+                    startY = list.contentOffset.y + list.bounds.height - cell.bounds.height / 2
+                } else {
+                    startY = end + push
+                }
+            }
             else { continue }
             if abs(startY - end) < 0.5 && cell.layer.animation(forKey: Self.keyY) == nil { continue }
 

@@ -690,6 +690,7 @@ final class ChatCollectionTimelineController: UIViewController,
             return self.items[path.item].id
         }
         animator.style = .slowSlide
+        animator.outgoingFromComposer = true
         animator.rowSpacing = Theme.shared.metric.gapM
         return animator
     }()

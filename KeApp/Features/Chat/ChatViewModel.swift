@@ -112,6 +112,11 @@ final class ChatViewModel: ObservableObject {
         let reduceMotion: Bool
     }
     private var pendingReply: PendingReply?
+    var isDrawingReply: Bool {
+        guard isSending, selectedModel == "next-ke", let text = pendingReply?.text else { return false }
+        return text.contains("生图") || text.contains("画图") || text.contains("画一张")
+            || text.contains("再画") || text.contains("再做一张") || text.contains("生成图片")
+    }
     private var pendingReceipts: [String: PendingReply] = [:]
     private var receiptTasks: [String: (owner: UUID, task: Task<Void, Never>)] = [:]
     private let cache: ChatCache
@@ -1768,6 +1773,8 @@ final class ChatViewModel: ObservableObject {
             }
         }
         guard !deleted.isEmpty else { return deleted }
+        for id in deleted { NotificationCenter.default.post(name: .chatMessageRemoval, object: id) }
+        try? await Task.sleep(for: .milliseconds(UIAccessibility.isReduceMotionEnabled ? 0 : 260))
         messages.removeAll { $0.serverID.map(deleted.contains) == true }
         searchCorpus.removeAll { $0.serverID.map(deleted.contains) == true }
         if let sessionID { await cache.save(Self.cacheable(messages), sessionID: sessionID) }

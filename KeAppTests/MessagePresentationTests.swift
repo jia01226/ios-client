@@ -389,7 +389,7 @@ final class MessagePresentationTests: XCTestCase {
         let events = try APIClient.parseStreamPayload(
             #"{"done":true,"assistant_message_id":7,"status":"done","segments":["先过来。","再慢慢说。"]}"#
         )
-        guard case let .completed(id, _, status, _, _, _, segments) = events.last else {
+        guard case let .completed(id, _, status, _, _, _, segments, _) = events.last else {
             return XCTFail("应该解析出完成事件")
         }
         XCTAssertEqual(id, 7)
@@ -397,7 +397,7 @@ final class MessagePresentationTests: XCTestCase {
         XCTAssertEqual(segments, ["先过来。", "再慢慢说。"])
 
         let old = try APIClient.parseStreamPayload(#"{"done":true,"assistant_message_id":8,"status":"done"}"#)
-        guard case let .completed(_, _, _, _, _, _, none) = old.last else { return XCTFail("应该解析出完成事件") }
+        guard case let .completed(_, _, _, _, _, _, none, _) = old.last else { return XCTFail("应该解析出完成事件") }
         XCTAssertNil(none)
     }
 
@@ -682,6 +682,21 @@ final class MessagePresentationTests: XCTestCase {
             return .distantPast
         }
         return date
+    }
+
+    // 12-19 大头 emoji：只有 1–3 个 emoji 的整句不画气泡、放大显示；1 个最大、3 个最小；掺了字或数字就照常
+    func testLargeEmojiOnlyForOneToThreeEmoji() {
+        XCTAssertEqual(MessageRow.largeEmojiSize("❤️"), 96)
+        XCTAssertEqual(MessageRow.largeEmojiSize("😘😘"), 68)
+        XCTAssertEqual(MessageRow.largeEmojiSize(" 🐱🐶🐰 "), 52)
+        XCTAssertEqual(MessageRow.largeEmojiSize("👨‍👩‍👧"), 96, "ZWJ 拼起来的一家算一个")
+        XCTAssertEqual(MessageRow.largeEmojiSize("👍🏻"), 96, "带肤色算一个")
+        XCTAssertEqual(MessageRow.largeEmojiSize("🇨🇳"), 96, "国旗算一个")
+        XCTAssertNil(MessageRow.largeEmojiSize("😀😀😀😀"), "四个就不放大")
+        XCTAssertNil(MessageRow.largeEmojiSize("好😀"), "掺字不放大")
+        XCTAssertNil(MessageRow.largeEmojiSize("2"), "数字不是 emoji")
+        XCTAssertNil(MessageRow.largeEmojiSize("#"), "井号不是 emoji")
+        XCTAssertNil(MessageRow.largeEmojiSize(""), "空的不算")
     }
 }
 

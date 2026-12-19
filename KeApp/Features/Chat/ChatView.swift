@@ -610,8 +610,15 @@ struct ChatView: View {
             .foregroundStyle(theme.chatTextPrimary)
 
             if vm.isSending {
-                WaitingShimmer(color: theme.chatTextPrimary)
-                    .transition(.opacity)
+                if vm.isDrawingReply {
+                    Text("柯在画图…")
+                        .font(theme.font.chatStatus)
+                        .foregroundStyle(theme.chatTextSecondary)
+                        .transition(.opacity)
+                } else {
+                    WaitingShimmer(color: theme.chatTextPrimary)
+                        .transition(.opacity)
+                }
             } else {
                 let status = vm.isShowingCachedMessages ? "离线记录" : "在线"
                 Text(showsSwitcher ? "\(line.title) · \(status)" : status)

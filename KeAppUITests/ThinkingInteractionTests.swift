@@ -456,10 +456,60 @@ final class ThinkingInteractionTests: XCTestCase {
         XCTAssertTrue(gptModel.waitForNonExistence(timeout: 2))
     }
 
+    // 12-19 照 CompanionChatUI：整句只有 1–3 个 emoji 时放大、不画气泡
+    func testLargeEmojiSendsBigAndWithoutBubble() throws {
+        let app = launch(arguments: ["-ui-test-send-stability"])
+        XCTAssertTrue(app.staticTexts["这是最新一条回复。"].waitForExistence(timeout: 5))
+        let input = app.descendants(matching: .any)["chat-composer"]
+        XCTAssertTrue(input.waitForExistence(timeout: 2))
+        input.tap()
+        input.typeText("❤️")
+        app.buttons["send-message"].tap()
+        let emoji = app.staticTexts["❤️"]
+        XCTAssertTrue(emoji.waitForExistence(timeout: 3))
+        XCTAssertGreaterThan(emoji.frame.height, 70, "一个 emoji 应该放大显示（96 号字）")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "这次屏幕不会再乱跳。")).firstMatch.waitForExistence(timeout: 4))
+        attachScreenshot(named: "14-large-emoji")
+
+        input.tap()
+        input.typeText("😘😘😘😘")
+        app.buttons["send-message"].tap()
+        let four = app.staticTexts["😘😘😘😘"]
+        XCTAssertTrue(four.waitForExistence(timeout: 3))
+        XCTAssertLessThan(four.frame.height, 60, "四个 emoji 就不放大，照常画气泡")
+        attachScreenshot(named: "15-four-emoji-normal")
+    }
+
+    // 12-19 素笺页「玻璃质感」多了两行材质：柯的气泡（不用/柔和/清透/染色）、输入栏（柔和/清透/染色）
+    func testGlassPickerHasBubbleAndComposerRows() throws {
+        let app = launch(arguments: ["-ui-test-send-stability"])
+        XCTAssertTrue(app.staticTexts["这是最新一条回复。"].waitForExistence(timeout: 5))
+        app.buttons["ke-drawer-open"].tap()
+        let paper = app.buttons["settings-row-paper"].firstMatch
+        XCTAssertTrue(paper.waitForExistence(timeout: 6))
+        paper.tap()
+        let glassTitle = app.staticTexts["玻璃质感"]
+        XCTAssertTrue(glassTitle.waitForExistence(timeout: 4))
+        app.swipeUp()
+        XCTAssertTrue(app.staticTexts["柯的气泡"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["输入栏"].exists)
+        XCTAssertTrue(app.buttons["不用"].exists)
+        XCTAssertEqual(app.buttons.matching(identifier: "染色").count, 2)
+        app.buttons["不用"].tap()
+        XCTAssertTrue(app.buttons["不用"].isSelected)
+        attachScreenshot(named: "16-glass-picker")
+    }
+
     private func launch(arguments: [String]) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = arguments
         app.launch()
+        // 12-19 新模拟器第一次开 App 会弹「运动与健身」的系统权限框，挡住 Thinking 入口；照记忆花园那组测试的做法点掉
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        if springboard.alerts.firstMatch.waitForExistence(timeout: 2) {
+            if springboard.buttons["不允许"].exists { springboard.buttons["不允许"].tap() }
+            else if springboard.buttons["Don't Allow"].exists { springboard.buttons["Don't Allow"].tap() }
+        }
         return app
     }
 

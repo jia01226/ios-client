@@ -67,14 +67,71 @@ enum KeNativeGlass {
     static let defaultValue = true
 }
 
+/// 12-19 照 CompanionChatUI 那套可选材质：系统液态玻璃分三种——
+/// 柔和（regular，带一层纸色，就是 11-27 以来的样子）/ 清透（clear，不染色，底下看得最清楚）/ 染色清透（clear 再染纸色）。
+/// 输入栏、顶栏、底栏、抽屉共用一档；柯的气泡单独一档（见 `KeBubbleGlass`）。
+enum KeGlassMaterial: String, CaseIterable, Identifiable {
+    case regular, clear, clearTint
+    static let storageKey = "ke.glass.material"
+    static let defaultValue = KeGlassMaterial.clearTint
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .regular: "柔和"
+        case .clear: "清透"
+        case .clearTint: "染色"
+        }
+    }
+
+    /// 真正交给系统的那块玻璃。tint 是染上去的颜色（纸色或她选的气泡色），opacity 已经算好。
+    @available(iOS 26.0, *)
+    func glass(tint: Color) -> Glass {
+        switch self {
+        case .regular: Glass.regular.tint(tint)
+        case .clear: Glass.clear
+        case .clearTint: Glass.clear.tint(tint)
+        }
+    }
+}
+
+/// 12-19 柯的气泡也能挂液态玻璃了（127 退掉过，因为一屏几十块折射会卡；这回做成可选，卡就点「不用」回到原来的平色）。
+/// 染色用的是她自己在聊天气泡颜色里选的那个色，不是纸色——她定的颜色不动。
+enum KeBubbleGlass: String, CaseIterable, Identifiable {
+    case off, regular, clear, clearTint
+    static let storageKey = "ke.glass.bubble.material"
+    static let defaultValue = KeBubbleGlass.regular
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .off: "不用"
+        case .regular: "柔和"
+        case .clear: "清透"
+        case .clearTint: "染色"
+        }
+    }
+    var material: KeGlassMaterial? {
+        switch self {
+        case .off: nil
+        case .regular: .regular
+        case .clear: .clear
+        case .clearTint: .clearTint
+        }
+    }
+}
+
 struct KeGlass<S: InsettableShape>: View {
     let shape: S
     /// 有字的表面，纸色至少垫这么多
     var minPaper: Double = 0.35
     /// 只有浮着的框传 true：iOS 26 上用系统液态玻璃
     var native: Bool = false
+    /// 气泡传自己那档，不跟输入栏那档走
+    var materialOverride: KeGlassMaterial? = nil
+    /// 气泡传她选的气泡色来染；不传就染纸色
+    var tintOverride: Color? = nil
     @AppStorage(KeGlassClarity.storageKey) private var clarity = KeGlassClarity.defaultValue
     @AppStorage(KeNativeGlass.storageKey) private var nativeOn = KeNativeGlass.defaultValue
+    @AppStorage(KeGlassMaterial.storageKey) private var material = KeGlassMaterial.defaultValue.rawValue
     @AppStorage(CamelliaPalette.storageKey) private var savedPalette = CamelliaPalette.defaultPalette.rawValue
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -83,7 +140,9 @@ struct KeGlass<S: InsettableShape>: View {
     var body: some View {
         KeGlassFill(shape: shape, paper: paper,
                     clarity: reduceTransparency ? 0 : KeGlassClarity.clamp(clarity), minPaper: minPaper,
-                    native: native && nativeOn)
+                    native: native && nativeOn,
+                    material: materialOverride ?? KeGlassMaterial(rawValue: material) ?? KeGlassMaterial.defaultValue,
+                    tint: tintOverride)
     }
 }
 
@@ -95,15 +154,18 @@ struct KeGlassFill<S: InsettableShape>: View {
     let clarity: Double
     var minPaper: Double = 0.35
     var native: Bool = false
+    var material: KeGlassMaterial = KeGlassMaterial.defaultValue
+    /// 染色用什么色：不传就是纸色
+    var tint: Color? = nil
 
     var body: some View {
         if clarity <= 0.001 {
-            shape.fill(paper)
+            shape.fill(tint ?? paper)
         } else if native, #available(iOS 26.0, *) {
-            // 系统液态玻璃自己有亮边和折射，不再叠那两道描边；纸色当染色，透度越高染得越淡
+            // 系统液态玻璃自己有亮边和折射，不再叠那两道描边；纸色（或她的气泡色）当染色，透度越高染得越淡
             let paperOpacity = KeGlassClarity.paperOpacity(clarity: clarity, minPaper: minPaper)
             Color.clear
-                .glassEffect((clarity >= 0.8 ? Glass.clear : Glass.regular).tint(paper.opacity(paperOpacity * 0.6)), in: shape)
+                .glassEffect(material.glass(tint: (tint ?? paper).opacity(paperOpacity * 0.6)), in: shape)
                 .allowsHitTesting(false)
         } else {
             ZStack {
@@ -132,6 +194,8 @@ struct KeGlassFill<S: InsettableShape>: View {
 struct KeGlassPicker: View {
     @AppStorage(KeGlassClarity.storageKey) private var clarity = KeGlassClarity.defaultValue
     @AppStorage(KeNativeGlass.storageKey) private var nativeOn = KeNativeGlass.defaultValue
+    @AppStorage(KeGlassMaterial.storageKey) private var material = KeGlassMaterial.defaultValue.rawValue
+    @AppStorage(KeBubbleGlass.storageKey) private var bubbleMaterial = KeBubbleGlass.defaultValue.rawValue
     @AppStorage(CamelliaPalette.storageKey) private var savedPalette = CamelliaPalette.defaultPalette.rawValue
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -141,6 +205,25 @@ struct KeGlassPicker: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("玻璃质感").font(.system(size: 15, weight: .medium)).foregroundStyle(Ink.primary)
             if #available(iOS 26.0, *) {
+                // 12-19 照 CompanionChatUI：两行材质，柯的气泡一行、输入栏和浮栏一行；分段控件自己不显示标题，所以左边写一个字头
+                HStack(spacing: 12) {
+                    Text("柯的气泡").font(Ink.song(15)).foregroundStyle(Ink.primary).frame(width: 64, alignment: .leading)
+                    Picker("柯的气泡", selection: $bubbleMaterial) {
+                        ForEach(KeBubbleGlass.allCases) { option in Text(option.title).tag(option.rawValue) }
+                    }
+                    .pickerStyle(.segmented)
+                    .disabled(!nativeOn)
+                    .opacity(nativeOn ? 1 : 0.45)
+                }
+                HStack(spacing: 12) {
+                    Text("输入栏").font(Ink.song(15)).foregroundStyle(Ink.primary).frame(width: 64, alignment: .leading)
+                    Picker("输入栏与浮栏", selection: $material) {
+                        ForEach(KeGlassMaterial.allCases) { option in Text(option.title).tag(option.rawValue) }
+                    }
+                    .pickerStyle(.segmented)
+                    .disabled(!nativeOn)
+                    .opacity(nativeOn ? 1 : 0.45)
+                }
                 Toggle(isOn: $nativeOn) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("原生液态玻璃").font(Ink.song(16)).foregroundStyle(Ink.primary)

@@ -1,6 +1,11 @@
 import SwiftUI
 import UIKit
 
+extension Notification.Name {
+    /// 12-19 撤回/删掉一句之前先广播一下，让那条气泡自己收起来（淡出 + 微缩），收完再从列表里拿掉
+    static let chatMessageRemoval = Notification.Name("chat.message.removal")
+}
+
 struct ThinkingTimelineRow: View {
     @EnvironmentObject private var theme: Theme
     /// 12-04：「 · 2 步 · 想了 14 秒」，没有就空
@@ -463,6 +468,8 @@ struct ChatDateDividerRow: View {
 struct MessageRow: View {
     @EnvironmentObject private var theme: Theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(KeNativeGlass.storageKey) private var nativeGlass = KeNativeGlass.defaultValue
+    @AppStorage(KeBubbleGlass.storageKey) private var bubbleGlass = KeBubbleGlass.defaultValue.rawValue
     let message: Message
     let isHighlighted: Bool
     let visibleSegmentCount: Int?
@@ -489,6 +496,7 @@ struct MessageRow: View {
     @State private var resendAfterDismiss = false
     @State private var discardAfterDismiss = false
     @State private var notebookText: String?
+    @State private var isReceding = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -555,6 +563,13 @@ struct MessageRow: View {
                     .allowsHitTesting(false)
                     .transition(.opacity)
             }
+        }
+        .opacity(isReceding ? 0 : 1)
+        .scaleEffect(isReceding ? 0.92 : 1, anchor: message.sender == .me ? .trailing : .leading)
+        .onReceive(NotificationCenter.default.publisher(for: .chatMessageRemoval)) { notice in
+            guard let id = notice.object as? Int, id == message.serverID else { return }
+            if reduceMotion { isReceding = true }
+            else { withAnimation(.easeInOut(duration: 0.26)) { isReceding = true } }
         }
     }
 
@@ -789,7 +804,12 @@ struct MessageRow: View {
 
     @ViewBuilder
     private func bubbleSurface(text: String?, includesAttachments: Bool) -> some View {
-        if message.sender == .ke && includesAttachments && !fileAttachments.isEmpty {
+        if let text, !includesAttachments, let emojiSize = Self.largeEmojiSize(text) {
+            Text(text.trimmingCharacters(in: .whitespacesAndNewlines))
+                .font(.system(size: emojiSize))
+                .minimumScaleFactor(0.8)
+                .accessibilityLabel(text)
+        } else if message.sender == .ke && includesAttachments && !fileAttachments.isEmpty {
             bubbleContent(text: text, includesAttachments: includesAttachments)
                 .frame(
                     maxWidth: .infinity,
@@ -819,6 +839,26 @@ struct MessageRow: View {
                 )
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    /// 12-19 照 CompanionChatUI 的大头 emoji：整句只有 1–3 个 emoji 时不画气泡，直接放大（1 个最大，3 个最小）。
+    /// 按「用户看到的一个字」数；数字、#、© 这种能变 emoji 但默认是文字的不算，免得发个「2」也变大。
+    static func largeEmojiSize(_ text: String) -> CGFloat? {
+        let characters = Array(text.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard (1...3).contains(characters.count), characters.allSatisfy(isEmojiGrapheme) else { return nil }
+        return [96, 68, 52][characters.count - 1]
+    }
+
+    private static func isEmojiGrapheme(_ character: Character) -> Bool {
+        let scalars = Array(character.unicodeScalars)
+        guard let first = scalars.first else { return false }
+        // 国旗：两个地区指示符
+        if scalars.count == 2, scalars.allSatisfy({ (0x1F1E6...0x1F1FF).contains($0.value) }) { return true }
+        // 键帽（1️⃣）、本来就是 emoji 形态的（😀 ❤ 🐱）
+        if scalars.contains(where: { $0.properties.isEmojiPresentation || $0.value == 0x20E3 }) { return true }
+        // 默认是文字形态、靠 VS16 / ZWJ / 肤色变成 emoji 的（❤️ 👨‍👩‍👧 👍🏻）；纯 ASCII 打底的不算
+        return first.properties.isEmoji && !first.isASCII &&
+            scalars.contains(where: { $0.value == 0xFE0F || $0.value == 0x200D || (0x1F3FB...0x1F3FF).contains($0.value) })
     }
 
     private func bubbleContent(text: String?, includesAttachments: Bool) -> some View {
@@ -855,12 +895,22 @@ struct MessageRow: View {
     /// 每个格子不再有实时玻璃，滑动时不用每帧重新采样底下——这也是滑动最后那点开销。
     private var bubbleSide: BubbleSide { message.sender == .me ? .me : .ke }
 
+    /// 12-19 她看了 CompanionChatUI 又想要柯的气泡挂液态玻璃：素笺里「柯的气泡」选了柔和/清透/染色清透就挂，
+    /// 染的是她自己选的气泡色；选「不用」或关了原生玻璃就还是上面那块平色。你自己的气泡一直是平色。
     private var bubbleBackground: some View {
-        BubbleFill(
-            color: theme.bubbleFill(bubbleSide),
-            density: theme.bubbleFillDensity(bubbleSide),
-            cornerRadius: CGFloat(theme.bubbleCornerRadius)
-        )
+        Group {
+            if message.sender == .ke, nativeGlass, #available(iOS 26.0, *),
+               let material = (KeBubbleGlass(rawValue: bubbleGlass) ?? KeBubbleGlass.defaultValue).material {
+                KeGlass(shape: RoundedRectangle(cornerRadius: CGFloat(theme.bubbleCornerRadius), style: .continuous),
+                        minPaper: 0.4, native: true,
+                        materialOverride: material,
+                        tintOverride: theme.bubbleFill(bubbleSide))
+            } else {
+                BubbleFill(color: theme.bubbleFill(bubbleSide),
+                           density: theme.bubbleFillDensity(bubbleSide),
+                           cornerRadius: CGFloat(theme.bubbleCornerRadius))
+            }
+        }
     }
 
     /// id 是这个气泡在整句里的序号（无障碍标识、附件都按它认）
