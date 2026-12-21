@@ -46,6 +46,21 @@ struct TurnHow: Hashable, Codable, Sendable {
         let count: Int
     }
 
+    /// 12-21：这一轮柯那张嘴被叫了几次、分别为了什么。缓存读 / 缓存写 / 模型输出分开，
+    /// 她一眼能看出额度花在他说的话上，还是后台反复读材料上（12-20 那晚续写跑两趟写了 12 万）。
+    struct Call: Hashable, Codable, Sendable {
+        let label: String
+        let count: Int
+        let read: Int
+        let write: Int
+        let out: Int
+
+        private static func n(_ v: Int) -> String { v.formatted(.number.grouping(.automatic)) }
+
+        var title: String { count > 1 ? "\(label) ×\(count)" : label }
+        var numbers: String { "读 \(Self.n(read)) · 写 \(Self.n(write)) · 出 \(Self.n(out))" }
+    }
+
     var model: String = ""
     var modelLabel: String = ""
     var tools: [Step] = []
@@ -54,9 +69,11 @@ struct TurnHow: Hashable, Codable, Sendable {
     var window: String = ""
     var source: String = ""
     var seconds: Int = 0
+    /// 旧消息没有这一项，就是空的
+    var calls: [Call] = []
 
     enum CodingKeys: String, CodingKey {
-        case model, tools, window, source, seconds
+        case model, tools, window, source, seconds, calls
         case modelLabel = "model_label"
         case toolsRecorded = "tools_recorded"
     }
@@ -85,6 +102,7 @@ struct TurnHow: Hashable, Codable, Sendable {
         window = (try? c.decodeIfPresent(String.self, forKey: .window)) ?? ""
         source = (try? c.decodeIfPresent(String.self, forKey: .source)) ?? ""
         seconds = (try? c.decodeIfPresent(Int.self, forKey: .seconds)) ?? 0
+        calls = ((try? c.decodeIfPresent([Call].self, forKey: .calls)) ?? []).filter { $0.count > 0 }
     }
 
     /// 一共几步（同一个工具用了两次算两步）
@@ -97,6 +115,9 @@ struct TurnHow: Hashable, Codable, Sendable {
         if seconds > 0 { parts.append("想了 \(seconds) 秒") }
         return parts.map { " · " + $0 }.joined()
     }
+
+    /// 这一轮一共叫了几次模型（正文 + 工具回合 + 续写 + …）
+    var callCount: Int { calls.reduce(0) { $0 + max(0, $1.count) } }
 
     var isEmpty: Bool { modelLabel.isEmpty && model.isEmpty && tools.isEmpty && seconds == 0 }
 }

@@ -100,6 +100,9 @@ struct KeDiaryListView: View {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         header
                         tabSwitch
+                        // 12-21：切栏那 0.22 秒里，旧栏还没撤走、新栏已经进来，
+                        // 两段在同一个 LazyVStack 里上下叠着——她看到「夜里」顶上挂着几条日记。
+                        // 下划线的动画留着（matchedGeometryEffect），内容这一段不跟着做动画。
                         if tab == .night {
                             NightPane(store: night)
                         } else if tab == .drawer {
@@ -146,6 +149,7 @@ struct KeDiaryListView: View {
                         }
                     }
                     .padding(.horizontal, 26)
+                    .transaction { $0.animation = nil }
                 }
                 .scrollIndicators(.hidden)
                 // 128：「夜里日记」卡点进来：那一条拉回来了就展开、滚到顶上（只做一次）

@@ -343,12 +343,35 @@ struct TurnHowSection: View {
                 }
             }
 
+            // 12-21：这一轮他那张嘴被叫了几次、分别为了什么。读 / 写 / 出分开，
+            // 一眼看得出额度花在他说的话上，还是后台反复读材料上。
+            if !how.calls.isEmpty {
+                Text("这一轮叫了 \(how.callCount) 次")
+                    .font(theme.font.caption)
+                    .foregroundStyle(theme.color.textSecondary)
+                    .padding(.top, theme.metric.gapS)
+                ForEach(Array(how.calls.enumerated()), id: \.offset) { _, call in
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(call.title)
+                            .font(theme.font.body)
+                            .foregroundStyle(theme.color.textPrimary)
+                        Text(call.numbers)
+                            .font(theme.font.caption)
+                            .foregroundStyle(theme.color.textSecondary)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
             if let cacheUsage {
                 Text("缓存用量")
                     .font(theme.font.caption)
                     .foregroundStyle(theme.color.textSecondary)
                     .padding(.top, theme.metric.gapS)
-                ForEach(Array(cacheUsage.detailLines.enumerated()), id: \.offset) { _, line in
+                // 上面已经按用途分项列了，就不再重复那句笼统的「本轮模型调用 N 次」
+                ForEach(Array(cacheUsage.detailLines
+                    .filter { how.calls.isEmpty || !$0.hasPrefix("本轮模型调用") }
+                    .enumerated()), id: \.offset) { _, line in
                     Text(line)
                         .font(theme.font.body)
                         .foregroundStyle(theme.color.textPrimary)
