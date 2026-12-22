@@ -973,6 +973,19 @@ actor APIClient {
         try await readResource("/api/memory/impression")
     }
 
+    /// 12-22 电话：把柯要说的一段交给服务器配音，拿回能直接播的音频。
+    /// 服务器还没配嗓子（没 key）或出错就抛错，电话那边退回 iPhone 自带的声音。
+    func voiceSpeech(_ text: String) async throws -> Data {
+        var request = try makeRequest(path: "/api/voice/tts", method: "POST")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["text": text])
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let (data, response) = try await perform(request, timeout: 30)
+        guard (response.value(forHTTPHeaderField: "Content-Type") ?? "").hasPrefix("audio/"), !data.isEmpty else {
+            throw APIError.invalidResponse
+        }
+        return data
+    }
+
     func memoryGarden() async throws -> MemoryGardenPage {
         try await readResource("/api/memory/garden")
     }

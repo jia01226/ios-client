@@ -361,11 +361,9 @@ struct ChatView: View {
         } message: {
             Text("这句还没发到柯那里，删掉就没有了。")
         }
-        .sheet(isPresented: $showingCallPlaceholder) {
-            KeCallPlaceholderCard()
-                .presentationDetents([.height(300)])
-                .presentationDragIndicator(.visible)
-                .presentationCornerRadius(24)
+        // 12-22：电话接上了（一来一回版），原来那张「准备中」小卡退下
+        .fullScreenCover(isPresented: $showingCallPlaceholder) {
+            KeCallView(vm: vm, api: APIClient(baseURL: line.apiBaseURL))
         }
         .sheet(isPresented: $lockedDiariesOpen) {
             LockedDiarySheet(line: line) { entry in
