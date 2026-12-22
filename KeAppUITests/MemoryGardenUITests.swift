@@ -21,6 +21,22 @@ final class MemoryGardenUITests: XCTestCase {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
     }
+    func testReadOnlyImpression() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-test-scroll-control", "-ui-test-companion", "-ui-test-memory",
+                               "-preview-memory", "-us.home-reminders.enabled", "NO"]
+        app.launch()
+        let entry = app.buttons["memory-impression"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        capture("impression-entry")
+        entry.tap()
+        XCTAssertTrue(app.staticTexts["她最近的样子"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["12-23 03:33 · deepseek-chat 写的"].exists)
+        capture("impression-page")
+        app.buttons["合上"].tap()
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+    }
+
     func testFiveScenesLoveCorrectionAndRevive() {
         let app = launch()
         capture("89-01-moon")

@@ -969,6 +969,10 @@ actor APIClient {
         return try decoder.decode(AppQuotePage.self, from: data)
     }
 
+    func memoryImpression() async throws -> MemoryImpression {
+        try await readResource("/api/memory/impression")
+    }
+
     func memoryGarden() async throws -> MemoryGardenPage {
         try await readResource("/api/memory/garden")
     }

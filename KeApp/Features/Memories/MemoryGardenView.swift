@@ -7,6 +7,7 @@ struct MemoryTabView: View {
     var onOpenQuote: (AppQuote) -> Void
     var onClose: (() -> Void)?
     @State private var page = 0
+    @State private var impressionOpen = false
     init(line: ChatLine, onOpenQuote: @escaping (AppQuote) -> Void, onClose: (() -> Void)? = nil) {
         self.line = line; self.onOpenQuote = onOpenQuote; self.onClose = onClose
         _garden = StateObject(wrappedValue: MemoryGardenStore(api: APIClient(baseURL: line.apiBaseURL)))
@@ -15,7 +16,10 @@ struct MemoryTabView: View {
     private var standardBody: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                if page == 0 { MemoryGardenView(store: garden, page: $page, onClose: onClose) }
+                if page == 0 {
+                    MemoryGardenView(store: garden, page: $page, onClose: onClose,
+                                     openImpression: line == .test1 ? { impressionOpen = true } : nil)
+                }
                 else {
                     MemoryPageHeader(page: $page)
                     if page == 2 { FilmQuotesView(line: line) }
@@ -24,6 +28,9 @@ struct MemoryTabView: View {
             }.background(theme.pageBackground).foregroundStyle(theme.pageColor.textPrimary)
                 .toolbar(.hidden, for: .navigationBar)
         }.tint(theme.pageAccent)
+            .sheet(isPresented: $impressionOpen) {
+                MemoryImpressionView(api: APIClient(baseURL: line.apiBaseURL))
+            }
     }
 }
 
@@ -50,5 +57,8 @@ struct MemoryGardenView: View {
     @ObservedObject var store: MemoryGardenStore
     @Binding var page: Int
     var onClose: (() -> Void)?
-    var body: some View { MemoryNebulaView(store: store, page: $page, onClose: onClose) }
+    var openImpression: (() -> Void)?
+    var body: some View {
+        MemoryNebulaView(store: store, page: $page, onClose: onClose, openImpression: openImpression)
+    }
 }

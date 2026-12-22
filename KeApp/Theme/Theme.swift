@@ -834,3 +834,13 @@ struct KeSecondaryButtonStyle: ButtonStyle {
             .contentShape(Capsule(style: .continuous))
     }
 }
+
+enum ImpressionStyle {
+    static let link = KeFont.body(14)
+    static let heading = KeFont.title(18).bold()
+    static let footer = KeFont.body(12)
+    static let tapHeight: CGFloat = 44
+    static let margin: CGFloat = 24
+    static let gap: CGFloat = 12
+    static let leading: CGFloat = 8
+}

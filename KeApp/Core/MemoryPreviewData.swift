@@ -30,6 +30,13 @@ enum MemoryPreviewData {
         if path.contains("/api/memory/"), ProcessInfo.processInfo.arguments.contains("-ui-test-memory-failure") {
             return (503, #"{"error":"offline fixture"}"#)
         }
+        if path.hasSuffix("/memory/impression"), method == "GET" {
+            let parts = ["她最近的样子", "她在意的", "她怕的", "她正在经历的"].map {
+                ["title": $0, "body": "这是匿名排版样例。"]
+            }
+            return (200, json(["ok": true, "updated_at": "2026-12-23 03:33",
+                               "model": "deepseek-chat", "slot": "ds", "sections": parts]))
+        }
         if path.hasSuffix("/memory/garden") {
             var rows = flowers
             if ProcessInfo.processInfo.arguments.contains("-ui-test-memory-empty") {

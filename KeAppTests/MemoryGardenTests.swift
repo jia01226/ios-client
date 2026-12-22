@@ -147,3 +147,25 @@ private actor QuotesFake: AppQuotesAPI {
         XCTAssertEqual(after.first(where: { $0.kind == .message })?.isQuoted, true)
     }
 }
+
+final class MemoryImpressionTests: XCTestCase {
+    func testAuthorComesFromReportNotActiveChat() throws {
+        for (slot, model) in [("\"ds\"", "deepseek-chat"), ("2", "sonnet")] {
+            let json = """
+            {"ok":true,"updated_at":"2026-12-22 03:33","slot":\(slot),"model":"\(model)",
+             "sections":[{"title":"她在意的","body":"测试"}]}
+            """
+            let report = try JSONDecoder().decode(MemoryImpression.self, from: Data(json.utf8))
+            XCTAssertEqual(report.footer, "12-22 03:33 · \(model) 写的")
+            XCTAssertEqual(report.sections?.first?.body, "测试")
+        }
+    }
+
+    func testMissingReport() throws {
+        let data = Data(#"{"ok":false,"reason":"尚未生成"}"#.utf8)
+        let report = try JSONDecoder().decode(MemoryImpression.self, from: data)
+        XCTAssertFalse(report.ok)
+        XCTAssertEqual(report.reason, "尚未生成")
+        XCTAssertNil(report.sections)
+    }
+}

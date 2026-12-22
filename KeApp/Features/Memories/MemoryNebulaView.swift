@@ -344,6 +344,7 @@ struct MemoryNebulaView: View {
     @State private var proposalsOpen = false
     @Binding var page: Int
     var onClose: (() -> Void)?
+    var openImpression: (() -> Void)?
     @State private var current: NebulaGroup?
     @State private var privateOpen = false
     @State private var askUnlock = false
@@ -724,6 +725,12 @@ struct MemoryNebulaView: View {
                     }
                 }
                 Spacer()
+                if current == nil, let openImpression {
+                    Button("柯眼里的你", action: openImpression)
+                        .font(ImpressionStyle.link).foregroundStyle(Self.muted)
+                        .frame(minHeight: ImpressionStyle.tapHeight)
+                        .accessibilityIdentifier("memory-impression")
+                }
                 Button("语录") { page = 1 }
                     .font(.system(size: 13)).foregroundStyle(Self.muted)
                     .frame(minWidth: 44, minHeight: 44)
