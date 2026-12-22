@@ -18,6 +18,7 @@ final class KeCallEngine: NSObject, ObservableObject {
 
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var heard = ""
+    private var heardFinal = false
     @Published private(set) var keLine = ""
     @Published private(set) var startedAt = Date()
 
@@ -73,6 +74,7 @@ final class KeCallEngine: NSObject, ObservableObject {
         player?.stop()
         synth.stopSpeaking(at: .immediate)
         heard = ""
+        heardFinal = false
         guard let recognizer, recognizer.isAvailable else {
             phase = .problem("这会儿听不了，网络好一点再试")
             return
@@ -80,6 +82,9 @@ final class KeCallEngine: NSObject, ObservableObject {
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         request.taskHint = .dictation
+        request.addsPunctuation = true
+        // 12-22 她：电话里听得不准。苹果的听写不认识家里的词，给它一张生词表往上靠
+        request.contextualStrings = Self.familyWords
         self.request = request
 
         let input = audio.inputNode
@@ -97,8 +102,13 @@ final class KeCallEngine: NSObject, ObservableObject {
             return
         }
         task = recognizer.recognitionTask(with: request) { [weak self] result, _ in
-            guard let text = result?.bestTranscription.formattedString else { return }
-            Task { @MainActor in self?.heard = text }
+            guard let result else { return }
+            let text = result.bestTranscription.formattedString
+            let final = result.isFinal
+            Task { @MainActor in
+                self?.heard = text
+                if final { self?.heardFinal = true }
+            }
         }
         phase = .listening
     }
@@ -108,7 +118,11 @@ final class KeCallEngine: NSObject, ObservableObject {
         request?.endAudio()
         // 最后几个字还在路上，等一下再收
         turn = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 600_000_000)
+            // 之前只等 0.6 秒，最后几个字常常还在路上。等它说「听完了」，最多 2.5 秒
+            for _ in 0..<25 {
+                guard let self, !Task.isCancelled, !self.heardFinal else { break }
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
             guard let self, !Task.isCancelled else { return }
             self.stopEars()
             let said = self.heard.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -181,6 +195,12 @@ final class KeCallEngine: NSObject, ObservableObject {
     private func finishedSpeaking() {
         if phase == .speaking { phase = .idle }
     }
+
+    /// 家里常说、苹果听写不认识的词
+    static let familyWords = [
+        "柯", "崽崽", "爸比", "宝", "宝宝", "佳佳", "老公", "老婆", "亲亲", "抱抱", "mua",
+        "记忆星河", "朋友圈", "日记", "塔罗", "转盘", "药盒", "小金鱼",
+    ]
 
     /// 没配嗓子时的退路：iPhone 里装了的中文男声优先，没有就用默认中文
     private static let fallbackVoice: AVSpeechSynthesisVoice? = {
