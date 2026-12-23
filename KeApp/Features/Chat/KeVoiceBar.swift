@@ -108,6 +108,7 @@ struct KeVoiceBar: View {
     let key: String
     let text: String
     let ink: Color
+    @EnvironmentObject private var theme: Theme
     @ObservedObject private var player = KeVoicePlayer.shared
 
     var body: some View {
@@ -123,16 +124,16 @@ struct KeVoiceBar: View {
                         ProgressView().controlSize(.mini).tint(ink)
                     } else {
                         Image(systemName: playing ? "pause.fill" : "play.fill")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(theme.font.voiceBarIcon)
                     }
                 }
                 .frame(width: 16, height: 16)
                 Image(systemName: "waveform")
-                    .font(.system(size: 15, weight: .regular))
+                    .font(theme.font.voiceBarWave)
                     .symbolEffect(.variableColor.iterative, isActive: playing)
                 Spacer(minLength: 0)
                 Text("\(seconds)″")
-                    .font(.system(size: 13).monospacedDigit())
+                    .font(theme.font.voiceBarSeconds)
             }
             .foregroundStyle(ink)
             .frame(width: Self.width(seconds), alignment: .leading)

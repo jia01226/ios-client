@@ -286,6 +286,14 @@ struct Typo {
     var thinkingBody: Font {
         Font.system(size: max(13, chatSize - 2), weight: .regular, design: .serif)
     }
+
+    /// 12-23 语音条：下面那行「转文字」比正文小一号；条上的按钮、波纹、秒数
+    var voiceTranscript: Font {
+        chatTypeface.font(size: Double(max(13, chatSize - 2)))
+    }
+    let voiceBarIcon = Font.system(size: 13, weight: .semibold)
+    let voiceBarWave = Font.system(size: 15, weight: .regular)
+    let voiceBarSeconds = Font.system(size: 13).monospacedDigit()
 }
 
 struct GlassTokens {

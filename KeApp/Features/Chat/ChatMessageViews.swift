@@ -779,6 +779,41 @@ struct MessageRow: View {
 
     /// 121：第一个气泡（带附件、日记卡）只画在第一格；时间那一行只画在最后一格
     private var showsFirstBubble: Bool { part?.isFirst ?? true }
+
+    /// 12-23 她开了「柯发语音条」：柯这一次回话 = 一条语音（只画在第一格），每段话变成下面的浅色「转文字」
+    private var showsVoice: Bool {
+        voiceBubbles && message.sender == .ke && !message.isStreaming && !showsAttachments
+            && !KeCallEngine.spoken(voiceText).isEmpty
+    }
+
+    /// 整次回话的字（不看这一格切到哪段），语音条念的就是它
+    private var voiceText: String {
+        message.bubbleSegments.map(ChatTarotTag.strip).filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    private var voiceMessage: some View {
+        VStack(alignment: .leading, spacing: theme.metric.gapS) {
+            if showsFirstBubble {
+                KeVoiceBar(key: message.id, text: voiceText, ink: theme.bubbleInk(.ke))
+                    .padding(.horizontal, theme.metric.bubbleHorizontalPadding)
+                    .padding(.vertical, theme.metric.bubbleVerticalPadding)
+                    .background(bubbleBackground)
+            }
+            ForEach(visibleSegments) { segment in
+                Text(ChatLinks.linked(segment.text))
+                    .font(theme.font.voiceTranscript)
+                    .foregroundStyle(theme.bubbleInk(.ke).opacity(0.72))
+                    .lineSpacing(CGFloat(max(2, theme.chatFontSize * 0.22)))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, theme.metric.bubbleHorizontalPadding)
+                    .highPriorityGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in
+                        notebookText = segment.text
+                        actionsPresented = true
+                    })
+            }
+        }
+        .accessibilityIdentifier("voice-message-\(message.id)")
+    }
     private var showsFooter: Bool { part?.isLast ?? true }
     private var showsAttachments: Bool { showsFirstBubble && !fileAttachments.isEmpty }
     /// 136：图（照片、塔罗牌）不再塞进气泡里，单独一组小图画在气泡上面
@@ -806,7 +841,9 @@ struct MessageRow: View {
                     ChatImageRouter.shared.open(images, at: index)
                 }
             }
-            if visibleSegments.isEmpty, showsAttachments {
+            if showsVoice {
+                voiceMessage
+            } else if visibleSegments.isEmpty, showsAttachments {
                 bubbleSurface(text: nil, includesAttachments: true)
             } else {
                 ForEach(visibleSegments) { segment in
@@ -894,11 +931,6 @@ struct MessageRow: View {
                 ForEach(fileAttachments) { attachment in
                     attachmentView(attachment)
                 }
-            }
-            // 12-23 她开了「柯发语音条」：上面一条语音，文字留在下面
-            if voiceBubbles, message.sender == .ke, !message.isStreaming,
-               let text, !KeCallEngine.spoken(text).isEmpty {
-                KeVoiceBar(key: "\(message.id)#\(text.hashValue)", text: text, ink: theme.bubbleInk(bubbleSide))
             }
             if let text, !text.isEmpty {
                 Text(ChatLinks.linked(text))
