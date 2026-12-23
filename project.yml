@@ -107,6 +107,7 @@ targets:
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         WKApplication: true
         WKCompanionAppBundleIdentifier: love.jiagude.ke
+        NSMicrophoneUsageDescription: 用于在手表上跟柯说话
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: love.jiagude.ke.watchkitapp

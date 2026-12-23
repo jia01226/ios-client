@@ -73,6 +73,37 @@ struct WatchAPI {
         for try await _ in bytes.lines { break }
     }
 
+    /// 12-23：手表录的一段交给服务器（腾讯云）认成字
+    func recognize(_ audio: Data) async throws -> String {
+        var req = request("api/voice/asr", query: [URLQueryItem(name: "format", value: "m4a")], method: "POST")
+        req.httpBody = audio
+        req.setValue("audio/mp4", forHTTPHeaderField: "Content-Type")
+        let (data, response) = try await URLSession.shared.data(for: req)
+        try check(response)
+        guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              obj["ok"] as? Bool == true, let text = obj["text"] as? String else { throw WatchAPIError.badStatus(0) }
+        return text
+    }
+
+    /// 12-23：柯这句用他的嗓子念（她定的 Q2）；括号里的动作不念
+    func speech(_ text: String) async throws -> Data {
+        var req = request("api/voice/tts", method: "POST")
+        req.httpBody = try JSONSerialization.data(withJSONObject: ["text": Self.spoken(text)])
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.timeoutInterval = 30
+        let (data, response) = try await URLSession.shared.data(for: req)
+        try check(response)
+        return data
+    }
+
+    static func spoken(_ text: String) -> String {
+        var s = text
+        for pattern in [#"（[^）]*）"#, #"\([^)]*\)"#, #"\*[^*]*\*"#, #"【[^】]*】"#] {
+            s = s.replacingOccurrences(of: pattern, with: "", options: .regularExpression)
+        }
+        return s.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// 柯的原文里有给 App 的暗号和小心思（<ke_…>），分条用 |||；手表上只要他说出口的话
     static func clean(_ raw: String) -> String {
         var text = raw

@@ -9,6 +9,8 @@ struct WatchChatView: View {
     @State private var waiting = false        // 柯在回
     @State private var note: String?          // 连不上、没登录这类给她看的一句
     @State private var poll: Task<Void, Never>?
+    @StateObject private var voice = WatchVoice()
+    @State private var hearing = false        // 录完了，在等服务器认字
 
     var body: some View {
         NavigationStack {
@@ -76,11 +78,23 @@ struct WatchChatView: View {
                     if let note {
                         Text(note).font(.footnote).foregroundStyle(.orange).multilineTextAlignment(.center)
                     }
-                    TextFieldLink(prompt: Text("跟柯说…")) {
-                        Label("说话", systemImage: "mic.fill")
-                            .frame(maxWidth: .infinity)
-                    } onSubmit: { text in
-                        Task { await send(text) }
+                    // 12-23：点一下开始录、再点一下发（录音交给腾讯云认字）；旁边的键盘还是系统输入
+                    HStack(spacing: 6) {
+                        Button {
+                            Task { await toggleRecording() }
+                        } label: {
+                            Label(voice.isRecording ? "说完了" : (hearing ? "在听…" : "说话"),
+                                  systemImage: voice.isRecording ? "stop.fill" : "mic.fill")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .tint(voice.isRecording ? .red : nil)
+                        .disabled(hearing)
+                        TextFieldLink(prompt: Text("跟柯说…")) {
+                            Image(systemName: "keyboard")
+                        } onSubmit: { text in
+                            Task { await send(text) }
+                        }
+                        .frame(width: 44)
                     }
                     .padding(.top, 4)
                     .id(-2)
@@ -96,8 +110,16 @@ struct WatchChatView: View {
     private func bubble(_ m: WatchMessage) -> some View {
         HStack {
             if m.fromHer { Spacer(minLength: 18) }
-            Text(m.text)
-                .font(.system(size: 15))
+            HStack(alignment: .top, spacing: 4) {
+                // 12-23：柯的话点一下用他的嗓子念
+                if !m.fromHer, voice.playingID == m.id || voice.loadingID == m.id {
+                    Image(systemName: voice.playingID == m.id ? "speaker.wave.2.fill" : "ellipsis")
+                        .font(.system(size: 11))
+                        .symbolEffect(.variableColor.iterative, isActive: voice.playingID == m.id)
+                }
+                Text(m.text)
+                    .font(.system(size: 15))
+            }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
                 .background(
@@ -105,6 +127,34 @@ struct WatchChatView: View {
                         .fill(m.fromHer ? Color(red: 0.62, green: 0.20, blue: 0.27) : Color.white.opacity(0.14))
                 )
             if !m.fromHer { Spacer(minLength: 18) }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            guard !m.fromHer, let api else { return }
+            voice.toggle(m, api: api)
+        }
+    }
+
+    private func toggleRecording() async {
+        if voice.isRecording {
+            guard let audio = voice.stopRecording(), let api else { return }
+            hearing = true
+            defer { hearing = false }
+            do {
+                let text = try await api.recognize(audio)
+                if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    note = "没听清，再说一次"
+                } else {
+                    await send(text)
+                }
+            } catch WatchAPIError.unauthorized {
+                note = "登录过期了，在手机上打开一次柯"
+                link.askPhone()
+            } catch {
+                note = "这会儿听不了，再试试"
+            }
+        } else if !(await voice.startRecording()) {
+            note = "要在手表的设置里让柯用麦克风"
         }
     }
 
