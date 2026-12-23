@@ -99,6 +99,7 @@ final class ChatTimelineItemsCache {
         let quotedIDs: [Int]
         let pinnedIDs: Set<Int>
         let revealCounts: [String: Int]?
+        let voiceMode: Bool
     }
 
     private var key: Key?
@@ -111,6 +112,7 @@ final class ChatTimelineItemsCache {
         quotedIDs: [Int],
         pinnedIDs: Set<Int>,
         revealCounts: [String: Int]?,
+        voiceMode: Bool = false,
         visibleSegmentCount: (Message) -> Int?
     ) -> [ChatTimelineItem] {
         let next = Key(
@@ -118,7 +120,8 @@ final class ChatTimelineItemsCache {
             highlightedMessageID: highlightedMessageID,
             quotedIDs: quotedIDs,
             pinnedIDs: pinnedIDs,
-            revealCounts: revealCounts
+            revealCounts: revealCounts,
+            voiceMode: voiceMode
         )
         if let key, key == next { return cached }
         key = next
@@ -128,6 +131,7 @@ final class ChatTimelineItemsCache {
             highlightedMessageID: highlightedMessageID,
             quotedIDs: Set(quotedIDs),
             pinnedIDs: pinnedIDs,
+            voiceMode: voiceMode,
             visibleSegmentCount: visibleSegmentCount
         )
         return cached
@@ -143,6 +147,10 @@ struct ChatTimelineItem: Identifiable, Equatable {
     var isQuoted = false
     /// 112：这一轮已钉住，下个窗会带上
     var isPinned = false
+    /// 12-23 语音条：开关和「这是她发的语音」都会改这一行的样子和高度。不记进来的话，
+    /// 她去设置里开关一下再回来，每行都以为没变，按旧高度摆，语音条和字就叠在一起
+    var voiceMode = false
+    var isMyVoiceNote = false
 
     var id: String {
         switch kind {
@@ -173,6 +181,8 @@ struct ChatTimelineItem: Identifiable, Equatable {
               lhs.isHighlighted == rhs.isHighlighted,
               lhs.isQuoted == rhs.isQuoted,
               lhs.isPinned == rhs.isPinned,
+              lhs.voiceMode == rhs.voiceMode,
+              lhs.isMyVoiceNote == rhs.isMyVoiceNote,
               lhs.part == rhs.part else { return false }
         switch lhs.kind {
         case .thinking:
@@ -223,6 +233,7 @@ struct ChatTimelineItem: Identifiable, Equatable {
         highlightedMessageID: String?,
         quotedIDs: Set<Int> = [],
         pinnedIDs: Set<Int> = [],
+        voiceMode: Bool = UserDefaults.standard.bool(forKey: KeVoiceBubbles.storageKey),
         visibleSegmentCount: (Message) -> Int?
     ) -> [Self] {
         var result: [Self] = []
@@ -259,6 +270,8 @@ struct ChatTimelineItem: Identifiable, Equatable {
             var item = item
             item.isQuoted = item.message.serverID.map(quotedIDs.contains) ?? false
             item.isPinned = item.message.serverID.map(pinnedIDs.contains) ?? false
+            item.voiceMode = voiceMode
+            item.isMyVoiceNote = item.message.sender == .me && KeVoiceNotes.note(for: item.message) != nil
             return item
         }
     }

@@ -100,6 +100,8 @@ struct ChatView: View {
     // 12-23 她发语音条：按住麦克风录，松开交给腾讯云认字再发
     @State private var voiceRecorder = KeVoiceRecorder()
     @State private var voicePhase: VoiceNotePhase = .idle
+    /// 开关一变，聊天页跟着重算时间线（每行带着这个开关，见 ChatTimelineItem.voiceMode）
+    @AppStorage(KeVoiceBubbles.storageKey) private var voiceBubbles = false
 
     init(line: ChatLine, selectedLine: Binding<ChatLine>, quoteOpenRequest: Binding<QuoteOpenRequest?> = .constant(nil), sendRequests: Binding<[ChatSendRequest]> = .constant([]), pinnedSession: Int? = nil, cacheFileName: String? = nil) {
         self.line = line
@@ -818,6 +820,7 @@ struct ChatView: View {
                         pinnedIDs: keWindow.pinnedMessageIDs,
                         // 121：减弱动态效果时柯的几个气泡一起出来，不一个个冒
                         revealCounts: reduceMotion ? nil : vm.segmentRevealCounts,
+                        voiceMode: voiceBubbles,
                         visibleSegmentCount: { reduceMotion ? nil : vm.visibleSegmentCount(for: $0) }
                     ),
                     streamRevision: vm.streamRevision,
