@@ -315,6 +315,7 @@ struct KeSettingsHome: View {
     let onStartPick: () -> Void
 
     @AppStorage(CamelliaPalette.storageKey) private var savedPalette = CamelliaPalette.defaultPalette.rawValue
+    @AppStorage(KeVoiceBubbles.storageKey) private var voiceBubbles = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -349,6 +350,11 @@ struct KeSettingsHome: View {
                     ), last: true)
                     .accessibilityIdentifier("settings-row-talk-mode")
                 }
+            }
+
+            // 12-23 她：柯发不发语音条，她这边开关
+            KeSettingsGroup("语音") {
+                KeSettingsToggleRow(title: "柯发语音条", isOn: $voiceBubbles, last: true)
             }
 
             KeSettingsGroup("主动消息") {

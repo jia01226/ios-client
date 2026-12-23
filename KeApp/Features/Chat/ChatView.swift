@@ -173,6 +173,8 @@ struct ChatView: View {
         }
         .task {
             restoreSavedDraft()
+            // 12-23 语音条：配音走当前这条线
+            KeVoicePlayer.shared.api = APIClient(baseURL: line.apiBaseURL)
 #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-ui-test-wallpaper"), wallpaperStore.image == nil {
                 let image = UIGraphicsImageRenderer(size: CGSize(width: 360, height: 780)).image { context in

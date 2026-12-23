@@ -493,6 +493,7 @@ struct MessageRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(KeNativeGlass.storageKey) private var nativeGlass = KeNativeGlass.defaultValue
     @AppStorage(KeBubbleGlass.storageKey) private var bubbleGlass = KeBubbleGlass.defaultValue.rawValue
+    @AppStorage(KeVoiceBubbles.storageKey) private var voiceBubbles = false
     let message: Message
     let isHighlighted: Bool
     let visibleSegmentCount: Int?
@@ -893,6 +894,11 @@ struct MessageRow: View {
                 ForEach(fileAttachments) { attachment in
                     attachmentView(attachment)
                 }
+            }
+            // 12-23 她开了「柯发语音条」：上面一条语音，文字留在下面
+            if voiceBubbles, message.sender == .ke, !message.isStreaming,
+               let text, !KeCallEngine.spoken(text).isEmpty {
+                KeVoiceBar(key: "\(message.id)#\(text.hashValue)", text: text, ink: theme.bubbleInk(bubbleSide))
             }
             if let text, !text.isEmpty {
                 Text(ChatLinks.linked(text))
