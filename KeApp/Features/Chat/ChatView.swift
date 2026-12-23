@@ -97,6 +97,9 @@ struct ChatView: View {
     @State private var contentTopEdge: CGFloat = 0
     @State private var chromeTopEdge: CGFloat = 0
     @State private var composerTopEdge: CGFloat = 0
+    // 12-23 她发语音条：按住麦克风录，松开交给腾讯云认字再发
+    @State private var voiceRecorder = KeVoiceRecorder()
+    @State private var voicePhase: VoiceNotePhase = .idle
 
     init(line: ChatLine, selectedLine: Binding<ChatLine>, quoteOpenRequest: Binding<QuoteOpenRequest?> = .constant(nil), sendRequests: Binding<[ChatSendRequest]> = .constant([]), pinnedSession: Int? = nil, cacheFileName: String? = nil) {
         self.line = line
@@ -965,6 +968,15 @@ struct ChatView: View {
                 .modifier(ChatLegibility())
             .accessibilityLabel(attachmentsOpen ? "关闭附件" : "打开附件")
 
+            if voicePhase != .idle {
+                Text(voicePhase.hint)
+                    .font(theme.font.body)
+                    .foregroundStyle(theme.chatTextSecondary)
+                    .modifier(ChatLegibility())
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 11)
+                    .accessibilityIdentifier("voice-note-hint")
+            } else {
             TextField("和柯说点什么…", text: $draft,
                       prompt: Text("和柯说点什么…").foregroundColor(theme.chatTextSecondary), axis: .vertical)
                 .accessibilityIdentifier("chat-composer")
@@ -981,7 +993,11 @@ struct ChatView: View {
                     // 137：随打随存，App 在后台被系统关掉，回来字还在
                     ChatDraftStore.save(text, for: line)
                 }
+            }
 
+            if showsVoiceNoteButton {
+                voiceNoteButton
+            } else {
             Button { send() } label: {
                 // 佳佳 2026-10-06：「先回消息 不要等消息」——柯回着的时候也能接着发。
                 Image(systemName: "arrow.up")
@@ -1002,6 +1018,77 @@ struct ChatView: View {
             .opacity(!canSend || vm.isUploading ? 0.45 : 1)
             .accessibilityLabel("发送消息")
             .accessibilityIdentifier("send-message")
+            }
+        }
+    }
+
+    /// 输入框空着、没挂附件的时候，发送键换成麦克风
+    private var showsVoiceNoteButton: Bool {
+        voicePhase != .idle || (trimmedDraft.isEmpty && vm.pendingAttachments.isEmpty && !attachmentsOpen)
+    }
+
+    private var voiceNoteButton: some View {
+        Image(systemName: voicePhase == .recording ? "waveform" : "mic")
+            .font(theme.font.sendIcon)
+            .symbolEffect(.variableColor.iterative, isActive: voicePhase == .recording)
+            .foregroundStyle(theme.lockscreenGlass ? theme.chatTextPrimary : theme.color.textOnAccent)
+            .modifier(ChatLegibility())
+            .frame(width: 40, height: 40)
+            .background(Circle().fill(theme.sendColor))
+            .scaleEffect(voicePhase == .recording ? 1.12 : 1)
+            .animation(.spring(response: 0.25), value: voicePhase)
+            .modifier(ChatHitSlop(visible: 40, 40, target: theme.metric.touchTarget))
+            .opacity(voicePhase == .recognizing ? 0.45 : 1)
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { _ in
+                        guard voicePhase == .idle else { return }
+                        voicePhase = .recording
+                        inputFocused = false
+                        Task {
+                            let ok = await voiceRecorder.start()
+                            if !ok {
+                                voicePhase = .failed("要在设置里打开麦克风")
+                                try? await Task.sleep(nanoseconds: 1_600_000_000)
+                                if case .failed = voicePhase { voicePhase = .idle }
+                            } else if voicePhase != .recording {
+                                voiceRecorder.cancel()   // 一按就松了，录音才开起来：不要
+                            }
+                        }
+                    }
+                    .onEnded { _ in
+                        guard voicePhase == .recording else { return }
+                        finishVoiceNote()
+                    }
+            )
+            .accessibilityLabel("按住说话，松开发给柯")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("voice-note-button")
+    }
+
+    private func finishVoiceNote() {
+        guard let take = voiceRecorder.stop() else {
+            voicePhase = .idle
+            return
+        }
+        voicePhase = .recognizing
+        Task {
+            let audio = (try? Data(contentsOf: take.url)) ?? Data()
+            let text = (try? await APIClient(baseURL: line.apiBaseURL).voiceRecognize(audio))?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !text.isEmpty else {
+                try? FileManager.default.removeItem(at: take.url)
+                voicePhase = .failed("没听清，再说一次")
+                try? await Task.sleep(nanoseconds: 1_600_000_000)
+                if case .failed = voicePhase { voicePhase = .idle }
+                return
+            }
+            let clientID = "ios-\(UUID().uuidString.lowercased())"
+            KeVoiceNotes.keep(take.url, seconds: take.seconds, clientID: clientID)
+            voicePhase = .idle
+            presence.didSend()
+            scrollToLatestRequest &+= 1
+            await vm.send(text, reduceMotion: reduceMotion, includePendingAttachments: false, clientID: clientID)
         }
     }
 
@@ -2335,4 +2422,19 @@ enum ChatDraftStore {
 
 #Preview {
     ChatView(line: .main, selectedLine: .constant(.main)).environmentObject(Theme.shared)
+}
+
+/// 12-23 她发语音条时输入框那一行显示什么
+enum VoiceNotePhase: Equatable {
+    case idle, recording, recognizing
+    case failed(String)
+
+    var hint: String {
+        switch self {
+        case .idle: ""
+        case .recording: "松开发给柯"
+        case .recognizing: "在听你说了什么……"
+        case .failed(let why): why
+        }
+    }
 }

@@ -791,6 +791,29 @@ struct MessageRow: View {
         message.bubbleSegments.map(ChatTarotTag.strip).filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
+    /// 12-23 她自己发的语音条：录音在本机（按 clientID 存的），柯那边是转好的字
+    private var myVoiceNote: (url: URL, seconds: Int)? {
+        showsFirstBubble ? KeVoiceNotes.note(for: message) : nil
+    }
+
+    private func myVoiceMessage(_ note: (url: URL, seconds: Int)) -> some View {
+        VStack(alignment: .trailing, spacing: theme.metric.gapS) {
+            KeVoiceBar(key: "me-" + message.id, text: message.text, ink: theme.bubbleInk(.me),
+                       file: note.url, realSeconds: note.seconds)
+                .padding(.horizontal, theme.metric.bubbleHorizontalPadding)
+                .padding(.vertical, theme.metric.bubbleVerticalPadding)
+                .background(bubbleBackground)
+            Text(message.text)
+                .font(theme.font.voiceTranscript)
+                .foregroundStyle(theme.chatTextSecondary)
+                .multilineTextAlignment(.trailing)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: theme.metric.bubbleMaxWidth, alignment: .trailing)
+                .padding(.horizontal, theme.metric.bubbleHorizontalPadding)
+        }
+        .accessibilityIdentifier("my-voice-message-\(message.id)")
+    }
+
     private var voiceMessage: some View {
         VStack(alignment: .leading, spacing: theme.metric.gapS) {
             if showsFirstBubble {
@@ -841,7 +864,9 @@ struct MessageRow: View {
                     ChatImageRouter.shared.open(images, at: index)
                 }
             }
-            if showsVoice {
+            if let note = myVoiceNote {
+                myVoiceMessage(note)
+            } else if showsVoice {
                 voiceMessage
             } else if visibleSegments.isEmpty, showsAttachments {
                 bubbleSurface(text: nil, includesAttachments: true)

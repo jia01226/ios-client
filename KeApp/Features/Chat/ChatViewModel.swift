@@ -1032,11 +1032,12 @@ final class ChatViewModel: ObservableObject {
     }
 
     func send(_ text: String, reduceMotion: Bool = false, includePendingAttachments: Bool = true,
-              shownAttachments: [ChatAttachment] = []) async {
+              shownAttachments: [ChatAttachment] = [], clientID presetClientID: String? = nil) async {
         guard let sessionID, !isRefreshingClaude, !isClearingWindow else { return }
         let attachments = includePendingAttachments ? pendingAttachments : []
         guard !text.isEmpty || !attachments.isEmpty else { return }
-        let clientID = "ios-\(UUID().uuidString.lowercased())"
+        // 12-23 她发语音条：录音先按这个 clientID 存进本机，气泡才认得出是语音
+        let clientID = presetClientID ?? "ios-\(UUID().uuidString.lowercased())"
         if includePendingAttachments {
             pendingAttachments = []
             composerClientIDs.insert(clientID)

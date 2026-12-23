@@ -973,6 +973,20 @@ actor APIClient {
         try await readResource("/api/memory/impression")
     }
 
+    /// 12-23 耳朵换腾讯云：把她录的一段（16k 单声道 m4a）交给服务器认成字
+    func voiceRecognize(_ audio: Data, format: String = "m4a") async throws -> String {
+        var request = try makeRequest(path: "/api/voice/asr", method: "POST",
+                                      queryItems: [URLQueryItem(name: "format", value: format)])
+        request.httpBody = audio
+        request.setValue("audio/mp4", forHTTPHeaderField: "Content-Type")
+        let (data, _) = try await perform(request, timeout: 30)
+        guard let result = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              result["ok"] as? Bool == true, let text = result["text"] as? String else {
+            throw APIError.invalidResponse
+        }
+        return text
+    }
+
     /// 12-22 电话：把柯要说的一段交给服务器配音，拿回能直接播的音频。
     /// 服务器还没配嗓子（没 key）或出错就抛错，电话那边退回 iPhone 自带的声音。
     func voiceSpeech(_ text: String) async throws -> Data {

@@ -1,5 +1,4 @@
 import AVFoundation
-import Speech
 import SwiftUI
 
 // MARK: - 12-22 电话第一版：一来一回
@@ -18,16 +17,12 @@ final class KeCallEngine: NSObject, ObservableObject {
 
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var heard = ""
-    private var heardFinal = false
     @Published private(set) var keLine = ""
     @Published private(set) var startedAt = Date()
 
     private let vm: ChatViewModel
     private let api: APIClient
-    private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "zh-CN"))
-    private let audio = AVAudioEngine()
-    private var request: SFSpeechAudioBufferRecognitionRequest?
-    private var task: SFSpeechRecognitionTask?
+    private let ears = KeVoiceRecorder()
     private var player: AVAudioPlayer?
     private let synth = AVSpeechSynthesizer()
     private var turn: Task<Void, Never>?
@@ -44,7 +39,7 @@ final class KeCallEngine: NSObject, ObservableObject {
     func pickUp() async {
         startedAt = .now
         guard await Self.allowed() else {
-            phase = .problem("要先在「设置 › 柯」里打开麦克风和语音识别")
+            phase = .problem("要先在「设置 › 柯」里打开麦克风")
             return
         }
         do {
@@ -69,78 +64,48 @@ final class KeCallEngine: NSObject, ObservableObject {
     // MARK: 她说话
 
     func beginTalking() {
-        guard phase != .waiting else { return }
+        guard phase != .waiting, phase != .listening else { return }
         // 她一开口，柯这句就让给她
         player?.stop()
         synth.stopSpeaking(at: .immediate)
         heard = ""
-        heardFinal = false
-        guard let recognizer, recognizer.isAvailable else {
-            phase = .problem("这会儿听不了，网络好一点再试")
-            return
-        }
-        let request = SFSpeechAudioBufferRecognitionRequest()
-        request.shouldReportPartialResults = true
-        request.taskHint = .dictation
-        request.addsPunctuation = true
-        // 12-22 她：电话里听得不准。苹果的听写不认识家里的词，给它一张生词表往上靠
-        request.contextualStrings = Self.familyWords
-        self.request = request
-
-        let input = audio.inputNode
-        // callhome 2.1：回声消除必须在取格式之前开；不吞错，关不上要知道
-        do { try input.setVoiceProcessingEnabled(true) }
-        catch { print("[call] 回声消除没开上：\(error)") }
-        let format = input.outputFormat(forBus: 0)
-        input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
-            request.append(buffer)
-        }
-        audio.prepare()
-        do { try audio.start() } catch {
-            phase = .problem("麦克风没打开")
-            return
-        }
-        task = recognizer.recognitionTask(with: request) { [weak self] result, _ in
-            guard let result else { return }
-            let text = result.bestTranscription.formattedString
-            let final = result.isFinal
-            Task { @MainActor in
-                self?.heard = text
-                if final { self?.heardFinal = true }
-            }
-        }
         phase = .listening
+        // 12-23：耳朵换成腾讯云（微信那家）。按住时只录音，松开整段交给服务器认字
+        Task { [weak self] in
+            guard let self else { return }
+            let ok = await self.ears.start()
+            if !ok { self.phase = .problem("麦克风没打开") }
+            else if self.phase != .listening { self.ears.cancel() }   // 一按就松了
+        }
     }
 
     func endTalking() {
         guard phase == .listening else { return }
-        request?.endAudio()
-        // 最后几个字还在路上，等一下再收
+        guard let take = ears.stop() else {
+            phase = .idle   // 太短，当没说
+            return
+        }
+        phase = .waiting
+        heard = "……"
         turn = Task { [weak self] in
-            // 之前只等 0.6 秒，最后几个字常常还在路上。等它说「听完了」，最多 2.5 秒
-            for _ in 0..<25 {
-                guard let self, !Task.isCancelled, !self.heardFinal else { break }
-                try? await Task.sleep(nanoseconds: 100_000_000)
-            }
-            guard let self, !Task.isCancelled else { return }
-            self.stopEars()
-            let said = self.heard.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let self else { return }
+            let audio = (try? Data(contentsOf: take.url)) ?? Data()
+            try? FileManager.default.removeItem(at: take.url)
+            let said = ((try? await self.api.voiceRecognize(audio)) ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !Task.isCancelled else { return }
             // callhome 2.6：咳一声、嗯一下不算一句
             guard said.filter({ $0.isLetter || $0.isNumber }).count >= 2 else {
-                self.phase = .idle
+                self.phase = .problem(said.isEmpty ? "没听清，再说一次" : "我在听，接着说")
                 return
             }
+            self.heard = said
             await self.ask(said)
         }
     }
 
     private func stopEars() {
-        if audio.isRunning { audio.stop() }
-        audio.inputNode.removeTap(onBus: 0)
-        task?.cancel()
-        task = nil
-        request = nil
+        ears.cancel()
     }
 
     // MARK: 交给柯
@@ -196,12 +161,6 @@ final class KeCallEngine: NSObject, ObservableObject {
         if phase == .speaking { phase = .idle }
     }
 
-    /// 家里常说、苹果听写不认识的词
-    static let familyWords = [
-        "柯", "崽崽", "爸比", "宝", "宝宝", "佳佳", "老公", "老婆", "亲亲", "抱抱", "mua",
-        "记忆星河", "朋友圈", "日记", "塔罗", "转盘", "药盒", "小金鱼",
-    ]
-
     /// 没配嗓子时的退路：iPhone 里装了的中文男声优先，没有就用默认中文
     private static let fallbackVoice: AVSpeechSynthesisVoice? = {
         let zh = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("zh-CN") }
@@ -222,11 +181,7 @@ final class KeCallEngine: NSObject, ObservableObject {
     }
 
     private static func allowed() async -> Bool {
-        let speech = await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
-            SFSpeechRecognizer.requestAuthorization { done.resume(returning: $0 == .authorized) }
-        }
-        guard speech else { return false }
-        return await AVAudioApplication.requestRecordPermission()
+        await AVAudioApplication.requestRecordPermission()
     }
 }
 
@@ -335,7 +290,7 @@ struct KeCallView: View {
         switch call.phase {
         case .idle: call.keLine.isEmpty ? "按住下面说话，松开柯就听到了" : call.keLine
         case .listening: call.heard.isEmpty ? "在听……" : call.heard
-        case .waiting: "柯在想……"
+        case .waiting: call.heard.isEmpty || call.heard == "……" ? "在听你说了什么……" : "柯在想……"
         case .speaking: call.keLine
         case .problem(let why): why
         }
