@@ -585,6 +585,13 @@ enum MomentsTheme {
     static let imageHeight: CGFloat = 230
     static let editorHeight: CGFloat = 180
     static let draftImageHeight: CGFloat = 180
+    /// 12-24 微信那样的九宫格：格子间 4，一张图时最多占正文宽的三分之二
+    static let gridSpacing: CGFloat = 4
+    static let gridColumns = 3
+    static let singleImageWidthRatio: CGFloat = 2.0 / 3.0
+    static let singleImageMaxHeight: CGFloat = 240
+    static let thumbRemoveSize: CGFloat = 24
+    static let thumbRemoveScrim = Color.black.opacity(0.55)
     static let profileOverlap: CGFloat = -28
     static let dotSize: CGFloat = 8
 }

@@ -18,10 +18,12 @@ struct MomentsInteractionChecks {
         XCTAssertEqual(app.staticTexts["moment-content-702"].label, "给今天留一张照片。")
         capture("moments-day-cover-and-feed")
 
-        let photo = app.buttons["moment-image-702"]
+        let photo = app.buttons["moment-image-702-2"]
         reveal(photo, in: app)
+        XCTAssertTrue(app.buttons["moment-image-702"].exists, "Three photos render as a grid")
         photo.tap()
         XCTAssertTrue(app.buttons["moment-image-close"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.navigationBars["3/3"].exists, "The browser opens on the tapped photo")
         XCTAssertTrue(app.descendants(matching: .any)["moment-image-preview"].exists)
         capture("moments-day-photo")
         app.buttons["moment-image-close"].tap()
@@ -43,7 +45,7 @@ struct MomentsInteractionChecks {
         edit.tap(); edit.typeText("补上一句。"); app.buttons["moment-editor-save"].tap()
         waitLabel(app.staticTexts["moment-content-702"], contains: "补上一句。")
 
-        let keComment = app.descendants(matching: .any)["moment-reply-801"]
+        let keComment = app.buttons["moment-reply-ke-801"]
         reveal(keComment, in: app)
         XCTAssertFalse(app.buttons["moment-menu-701"].exists, "Ke's post must not offer edit or delete")
         XCTAssertFalse(app.buttons["moment-comment-menu-801"].exists, "Ke's comment must not offer edit or delete")
@@ -53,22 +55,34 @@ struct MomentsInteractionChecks {
         app.buttons["编辑评论"].tap()
         XCTAssertTrue(edit.waitForExistence(timeout: 5))
         edit.tap(); edit.typeText("花开得真好。"); app.buttons["moment-editor-save"].tap()
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "花开得真好。")).firstMatch.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "花开得真好。")).firstMatch.waitForExistence(timeout: 6))
+
+        reveal(keComment, in: app)
+        keComment.tap()
+        XCTAssertTrue(app.navigationBars["回复柯"].waitForExistence(timeout: 5))
+        edit.tap(); edit.typeText("我也想看。"); app.buttons["moment-editor-save"].tap()
+        let reply = app.buttons["moment-comment-menu-803"]
+        reveal(reply, in: app)
+        XCTAssertEqual(reply.label, "我的评论：我也想看。")
+        reply.tap()
+        app.buttons["删除评论"].tap()
+        confirmDeletion(in: app)
+        waitGone(reply)
 
         let comment = app.buttons["moment-comment-701"]
         reveal(comment, in: app, direction: .down)
         comment.tap()
         XCTAssertTrue(edit.waitForExistence(timeout: 5))
         edit.tap(); edit.typeText("这句评论会留下。"); app.buttons["moment-editor-save"].tap()
-        let newComment = app.buttons["moment-comment-menu-803"]
+        let newComment = app.buttons["moment-comment-menu-804"]
         reveal(newComment, in: app)
-        XCTAssertTrue(app.staticTexts["佳佳：这句评论会留下。"].exists)
+        XCTAssertEqual(newComment.label, "我的评论：这句评论会留下。")
         capture("moments-day-reactions-and-permissions")
         newComment.tap()
         app.buttons["删除评论"].tap()
         confirmDeletion(in: app)
         waitGone(newComment)
-        XCTAssertTrue(app.descendants(matching: .any)["moment-reply-801"].exists)
+        XCTAssertTrue(keComment.exists)
 
         app.buttons["moments-compose"].tap()
         let draft = app.textViews["moment-draft-text"]
@@ -79,10 +93,10 @@ struct MomentsInteractionChecks {
         reveal(published, in: app, direction: .down)
         XCTAssertEqual(published.label, "把这个下午留在朋友圈。")
         capture("moments-day-published")
-        let publishedMenu = app.buttons["moment-menu-703"]
-        reveal(publishedMenu, in: app, direction: .down)
-        publishedMenu.tap()
-        app.buttons["删除动态"].tap()
+        XCTAssertFalse(app.buttons["moment-delete-701"].exists, "Ke's post has no delete link")
+        let publishedDelete = app.buttons["moment-delete-703"]
+        reveal(publishedDelete, in: app, direction: .down)
+        publishedDelete.tap()
         confirmDeletion(in: app)
         waitGone(published)
         XCTAssertTrue(app.buttons["moment-menu-702"].exists)

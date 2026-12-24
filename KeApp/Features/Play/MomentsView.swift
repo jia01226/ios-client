@@ -98,12 +98,12 @@ struct MomentsView: View {
                                       like: { Task { await store.like(moment) } },
                                       comment: { openTextSheet(.comment(moment)) },
                                       // 11-29 她：「朋友圈没办法评论柯的评论」——点柯那条评论就回他（写在同一条动态下，柯会接着回）
-                                      replyToKe: { _ in openTextSheet(.comment(moment), prefill: "回复柯：") },
+                                      replyToKe: { openTextSheet(.reply(moment, $0)) },
                                       edit: { openTextSheet(.editMoment(moment)) },
                                       delete: { deletion = .moment(moment) },
                                       editComment: { openTextSheet(.editComment($0)) },
                                       deleteComment: { deletion = .comment($0) },
-                                      preview: { sheet = .image($0) })
+                                      preview: { sheet = .images(moment.photoURLs, $0) })
                         }
                     }
                     .padding(.horizontal, theme.metric.pagePadding)
@@ -145,12 +145,17 @@ struct MomentsView: View {
                     textEditor(for: item, title: "编辑动态", action: "保存") {
                         await store.edit(moment, content: $0)
                     }
+                case .reply(let moment, _):
+                    // 存成「回复柯：…」，时间线里画成「佳佳 回复 柯：…」，柯在后台也看得出是在回他
+                    textEditor(for: item, title: "回复柯", action: "发送") {
+                        await store.comment(on: moment, content: MomentReply.prefix + $0)
+                    }
                 case .editComment(let comment):
                     textEditor(for: item, title: "编辑评论", action: "保存") {
                         await store.editComment(comment, content: $0)
                     }
-                case .image(let url):
-                    MomentImagePreview(url: url, line: line).environmentObject(theme)
+                case .images(let urls, let index):
+                    MomentImagePreview(urls: urls, start: index, line: line).environmentObject(theme)
                 }
             }
             .confirmationDialog("要删除这段话吗？", isPresented: Binding(
@@ -261,8 +266,7 @@ struct MomentsView: View {
         }
     }
 
-    private func openTextSheet(_ item: MomentSheet, prefill: String? = nil) {
-        if let prefill, (drafts.textDrafts[item.id] ?? "").isEmpty { drafts.textDrafts[item.id] = prefill }
+    private func openTextSheet(_ item: MomentSheet) {
         if drafts.textDrafts[item.id] == nil {
             switch item {
             case .editMoment(let moment): drafts.textDrafts[item.id] = moment.content
@@ -288,15 +292,28 @@ struct MomentsView: View {
 }
 
 private enum MomentSheet: Identifiable {
-    case compose, comment(RemoteMoment), editMoment(RemoteMoment), editComment(RemoteMomentComment), image(String)
+    case compose, comment(RemoteMoment), reply(RemoteMoment, RemoteMomentComment)
+    case editMoment(RemoteMoment), editComment(RemoteMomentComment), images([String], Int)
     var id: String {
         switch self {
         case .compose: return "compose"
         case .comment(let moment): return "comment-\(moment.id)"
+        case .reply(let moment, let comment): return "reply-\(moment.id)-\(comment.id)"
         case .editMoment(let moment): return "edit-\(moment.id)"
         case .editComment(let comment): return "edit-comment-\(comment.id)"
-        case .image(let url): return "image-\(url)"
+        case .images(let urls, let index): return "images-\(urls.joined(separator: "|"))-\(index)"
         }
+    }
+}
+
+/// 她回柯的评论时存成「回复柯：…」（后端没有单独的回复对象字段）
+enum MomentReply {
+    static let prefix = "回复柯："
+    static func isReply(_ comment: RemoteMomentComment) -> Bool {
+        comment.author == "user" && comment.content.hasPrefix(prefix)
+    }
+    static func body(_ comment: RemoteMomentComment) -> String {
+        isReply(comment) ? String(comment.content.dropFirst(prefix.count)) : comment.content
     }
 }
 
@@ -338,7 +355,7 @@ private struct MomentRow: View {
     let delete: () -> Void
     let editComment: (RemoteMomentComment) -> Void
     let deleteComment: (RemoteMomentComment) -> Void
-    let preview: (String) -> Void
+    let preview: (Int) -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: theme.metric.gapM) {
@@ -376,15 +393,22 @@ private struct MomentRow: View {
                     }
                     if parts.count > 1 { ChatShotCard(text: parts[1]) }
                 }
-                if let image = moment.image, !image.isEmpty {
-                    MomentRemoteImage(url: image, line: line, preview: { preview(image) })
-                        .frame(height: MomentsTheme.imageHeight)
-                        .accessibilityIdentifier("moment-image-\(moment.id)")
+                if !moment.photoURLs.isEmpty {
+                    MomentPhotoGrid(momentID: moment.id, urls: moment.photoURLs, line: line, preview: preview)
                 }
                 HStack(spacing: theme.metric.gapS) {
                     Text(MomentDate.label(moment.created_at))
                         .font(theme.font.caption)
                         .foregroundStyle(WX.secondary)
+                    // 12-24 像微信：自己的动态，时间旁边直接一个蓝色「删除」
+                    if moment.author == "user" {
+                        Button("删除", action: delete)
+                            .font(theme.font.caption)
+                            .foregroundStyle(WX.link)
+                            .frame(minHeight: theme.metric.touchTarget)
+                            .accessibilityLabel("删除这条动态")
+                            .accessibilityIdentifier("moment-delete-\(moment.id)")
+                    }
                     Spacer(minLength: theme.metric.gapXS)
                     Button(action: like) {
                         Label(moment.user_liked != 0 ? "已赞" : "赞", systemImage: moment.user_liked != 0 ? "heart.fill" : "heart")
@@ -414,7 +438,7 @@ private struct MomentRow: View {
     }
 
     private var responses: some View {
-        VStack(alignment: .leading, spacing: theme.metric.gapS) {
+        VStack(alignment: .leading, spacing: theme.metric.gapXS) {
             if moment.user_liked != 0 || moment.ai_liked != 0 {
                 Label(likeNames, systemImage: "heart")
                     .font(theme.font.caption)
@@ -424,44 +448,46 @@ private struct MomentRow: View {
             if (moment.user_liked != 0 || moment.ai_liked != 0) && !moment.comments.isEmpty {
                 Divider().overlay(WX.separator)
             }
+            // 12-24 像微信：点柯的评论就回他；点自己的评论弹出编辑 / 删除
             ForEach(moment.comments) { item in
-                HStack(alignment: .top, spacing: theme.metric.gapXS) {
-                    (Text(item.author == "user" ? "佳佳：" : "柯：")
-                        .foregroundColor(WX.link) + Text(item.content))
-                        .font(theme.font.caption)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled)
-                    if item.author != "user" {
-                        Button { replyToKe(item) } label: {
-                            Text("回复").font(theme.font.caption).foregroundStyle(WX.link)
-                                .frame(minWidth: theme.metric.touchTarget, minHeight: theme.metric.touchTarget)
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(saving)
-                        .accessibilityLabel("回复柯的这条评论")
-                        .accessibilityIdentifier("moment-reply-ke-\(item.id)")
-                    }
+                Group {
                     if item.author == "user" {
                         Menu {
                             Button("编辑评论", systemImage: "pencil") { editComment(item) }
                             Button("删除评论", systemImage: "trash", role: .destructive) { deleteComment(item) }
-                        } label: {
-                            Image(systemName: "ellipsis")
-                                .frame(minWidth: theme.metric.touchTarget, minHeight: theme.metric.touchTarget)
-                        }
-                        .disabled(saving)
-                        .accessibilityLabel("这条评论的菜单")
+                        } label: { commentLine(item) }
+                        .accessibilityLabel("我的评论：\(MomentReply.body(item))")
+                        .accessibilityHint("可以编辑或删除")
                         .accessibilityIdentifier("moment-comment-menu-\(item.id)")
+                    } else {
+                        Button { replyToKe(item) } label: { commentLine(item) }
+                            .accessibilityLabel("柯：\(item.content)")
+                            .accessibilityHint("回复柯的这条评论")
+                            .accessibilityIdentifier("moment-reply-ke-\(item.id)")
                     }
                 }
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("moment-reply-\(item.id)")
+                .buttonStyle(.plain)
+                .disabled(saving)
             }
         }
         .padding(theme.metric.gapM)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(WX.card, in: RoundedRectangle(cornerRadius: theme.metric.radiusChip))
+    }
+
+    private func commentLine(_ item: RemoteMomentComment) -> some View {
+        let words: Text = MomentReply.isReply(item)
+            ? Text("佳佳").foregroundColor(WX.link) + Text(" 回复 ") + Text("柯").foregroundColor(WX.link)
+                + Text("：") + Text(MomentReply.body(item))
+            : Text(item.author == "user" ? "佳佳" : "柯").foregroundColor(WX.link) + Text("：") + Text(item.content)
+        return words
+            .font(theme.font.caption)
+            .foregroundStyle(WX.text)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, theme.metric.gapXS)
+            .contentShape(Rectangle())
     }
 
     private var likeNames: String {
@@ -476,56 +502,63 @@ private struct MomentComposer: View {
     @ObservedObject var store: MomentsStore
     @ObservedObject var drafts: MomentsDraftStore
     let line: ChatLine
-    @State private var photo: PhotosPickerItem?
+    @State private var picked: [PhotosPickerItem] = []
     @State private var photoLoading = false
     @State private var submitting = false
+    @State private var uploadProgress: (done: Int, total: Int)?
     @State private var imageError: String?
     private var busy: Bool { submitting || photoLoading || store.saving }
-    private var hasContent: Bool { !drafts.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || drafts.imageData != nil }
+    private var hasContent: Bool { !drafts.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !drafts.photos.isEmpty }
+    private var columns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: MomentsTheme.gridSpacing), count: MomentsTheme.gridColumns)
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: theme.metric.gapL) {
-                    Text("今天有什么想告诉柯？").font(WX.name)
                     TextEditor(text: $drafts.text)
                         .font(theme.font.body)
                         .scrollContentBackground(.hidden)
                         .frame(minHeight: MomentsTheme.editorHeight)
-                        .padding(theme.metric.gapS)
-                        .background(WX.card, in: RoundedRectangle(cornerRadius: theme.metric.radiusCard))
                         .accessibilityLabel("动态正文")
                         .accessibilityIdentifier("moment-draft-text")
                         .disabled(busy)
-                    if let imageData = drafts.imageData, let image = UIImage(data: imageData) {
-                        Image(uiImage: image).resizable().scaledToFit()
-                            .frame(maxWidth: .infinity)
-                            .frame(height: MomentsTheme.draftImageHeight)
-                            .clipShape(RoundedRectangle(cornerRadius: theme.metric.radiusChip))
-                            .accessibilityLabel("已选照片")
-                            .accessibilityIdentifier("moment-draft-image")
-                        Button("移除照片", role: .destructive) {
-                            drafts.imageData = nil; photo = nil; imageError = nil
+                        .overlay(alignment: .topLeading) {
+                            if drafts.text.isEmpty {
+                                Text("这一刻的想法…")
+                                    .font(theme.font.body).foregroundStyle(WX.secondary)
+                                    .padding(.top, theme.metric.gapS).padding(.leading, theme.metric.gapXS)
+                                    .allowsHitTesting(false)
+                            }
                         }
-                        .frame(minHeight: theme.metric.touchTarget)
-                        .disabled(busy)
-                        .accessibilityIdentifier("moment-remove-image")
+                    LazyVGrid(columns: columns, alignment: .leading, spacing: MomentsTheme.gridSpacing) {
+                        ForEach(Array(drafts.photos.enumerated()), id: \.element.id) { index, photo in
+                            draftThumbnail(photo, index: index)
+                        }
+                        if drafts.remainingPhotoSlots > 0 {
+                            PhotosPicker(selection: $picked, maxSelectionCount: drafts.remainingPhotoSlots,
+                                         selectionBehavior: .ordered, matching: .images) {
+                                WX.card
+                                    .aspectRatio(1, contentMode: .fit)
+                                    .overlay { Image(systemName: "plus").font(WX.title).foregroundStyle(WX.secondary) }
+                            }
+                            .disabled(busy)
+                            .accessibilityLabel(drafts.photos.isEmpty ? "选照片" : "再加照片，还能选\(drafts.remainingPhotoSlots)张")
+                            .accessibilityIdentifier("moment-add-image")
+                        }
                     }
-                    PhotosPicker(selection: $photo, matching: .images) {
-                        Label(drafts.imageData == nil ? "选一张照片" : "换一张照片", systemImage: "photo")
-                            .frame(minHeight: theme.metric.touchTarget)
-                    }
-                    .disabled(busy)
-                    .accessibilityIdentifier("moment-add-image")
                     if photoLoading { ProgressView("正在准备照片") }
-                    if submitting { ProgressView(drafts.uploadedImage.isEmpty && drafts.imageData != nil ? "正在上传照片" : "正在发布") }
+                    if submitting {
+                        if let uploadProgress {
+                            ProgressView("正在上传照片 \(uploadProgress.done)/\(uploadProgress.total)")
+                        } else { ProgressView("正在发布") }
+                    }
                     if let message = imageError ?? drafts.persistenceError ?? store.error {
                         Text(message).font(theme.font.caption)
                             .foregroundStyle(WX.secondary)
                             .accessibilityIdentifier("moment-editor-error")
                     }
-                    Text("可以只发文字，也可以只放一张照片。")
-                        .font(theme.font.caption).foregroundStyle(WX.secondary)
                 }
                 .padding(theme.metric.pagePadding)
             }
@@ -547,40 +580,84 @@ private struct MomentComposer: View {
         .tint(WX.link)
         .foregroundStyle(WX.text)
         .interactiveDismissDisabled(busy)
-        .task(id: photo) { await preparePhoto() }
+        .task(id: picked) { await preparePhotos() }
     }
 
-    @MainActor private func preparePhoto() async {
-        guard let photo else { return }
-        photoLoading = true; imageError = nil
-        defer { photoLoading = false }
-        do {
-            guard let data = try await photo.loadTransferable(type: Data.self),
-                  let source = UIImage(data: data), let jpeg = source.chatUploadJPEGData() else {
-                imageError = "这张照片没有读取出来，请重新选一张。"
-                return
+    private func draftThumbnail(_ photo: MomentDraftPhoto, index: Int) -> some View {
+        Color.clear
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                if let image = UIImage(data: photo.data) {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else { WX.card }
             }
-            try Task.checkCancellation()
-            drafts.imageData = jpeg
-        } catch is CancellationError {
-        } catch { imageError = "照片没有读取出来，请重新选择。" }
+            .clipped()
+            .overlay(alignment: .topTrailing) {
+                Button { drafts.removePhoto(photo.id); imageError = nil } label: {
+                    Image(systemName: "xmark")
+                        .font(theme.font.caption.weight(.bold))
+                        .foregroundStyle(.white)
+                        .frame(width: MomentsTheme.thumbRemoveSize, height: MomentsTheme.thumbRemoveSize)
+                        .background(MomentsTheme.thumbRemoveScrim, in: Circle())
+                        .frame(minWidth: theme.metric.touchTarget, minHeight: theme.metric.touchTarget, alignment: .topTrailing)
+                        .padding(theme.metric.gapXS)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(busy)
+                .accessibilityLabel("移除第\(index + 1)张照片")
+                .accessibilityIdentifier(index == 0 ? "moment-remove-image" : "moment-remove-image-\(index)")
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("已选照片\(index + 1)")
+            .accessibilityIdentifier(index == 0 ? "moment-draft-image" : "moment-draft-image-\(index)")
+    }
+
+    @MainActor private func preparePhotos() async {
+        guard !picked.isEmpty else { return }
+        let items = picked
+        photoLoading = true; imageError = nil
+        defer { photoLoading = false; picked = [] }
+        var ready: [Data] = []
+        var failed = 0
+        for item in items {
+            do {
+                if let data = try await item.loadTransferable(type: Data.self),
+                   let source = UIImage(data: data), let jpeg = source.chatUploadJPEGData() {
+                    ready.append(jpeg)
+                } else { failed += 1 }
+            } catch is CancellationError { return
+            } catch { failed += 1 }
+        }
+        if Task.isCancelled { return }
+        drafts.addPhotos(ready)
+        if failed > 0 { imageError = "有\(failed)张照片没有读取出来，可以再选一次。" }
     }
 
     @MainActor private func publish() async {
         guard !busy, hasContent else { return }
         submitting = true; imageError = nil
-        defer { submitting = false }
-        if let imageData = drafts.imageData, drafts.uploadedImage.isEmpty {
-            do {
-                let attachment = try await APIClient(baseURL: line.apiBaseURL).uploadAttachment(
-                    data: imageData, fileName: "朋友圈-\(UUID().uuidString).jpg", mimeType: "image/jpeg")
-                drafts.uploadedImage = attachment.url
-            } catch {
-                imageError = "照片上传失败：\(error.localizedDescription) 草稿还在，点发布可以重试。"
-                return
+        defer { submitting = false; uploadProgress = nil }
+        let pending = drafts.photos.filter { $0.uploadedURL.isEmpty }
+        if !pending.isEmpty {
+            let client = APIClient(baseURL: line.apiBaseURL)
+            uploadProgress = (drafts.photos.count - pending.count, drafts.photos.count)
+            // 一张一张传，传好的记在草稿里；断了重试只补没传完的
+            for photo in pending {
+                do {
+                    let attachment = try await client.uploadAttachment(
+                        data: photo.data, fileName: "朋友圈-\(UUID().uuidString).jpg", mimeType: "image/jpeg")
+                    drafts.markUploaded(photo.id, url: attachment.url)
+                    uploadProgress = (drafts.photos.filter { !$0.uploadedURL.isEmpty }.count, drafts.photos.count)
+                } catch {
+                    imageError = "照片上传失败：\(error.localizedDescription) 草稿还在，点发布可以接着传。"
+                    return
+                }
             }
         }
-        if await store.publish(content: drafts.text, image: drafts.uploadedImage) {
+        uploadProgress = nil
+        guard drafts.allPhotosUploaded else { return }
+        if await store.publish(content: drafts.text, images: drafts.photos.map(\.uploadedURL)) {
             drafts.clearPost()
             dismiss()
         }
@@ -648,10 +725,51 @@ private struct MomentTextEditor: View {
     }
 }
 
+/// 12-24 微信九宫格：一张按原比例、最多占三分之二宽；四张排成两行两列；其余每行三张方格
+private struct MomentPhotoGrid: View {
+    let momentID: Int
+    let urls: [String]
+    let line: ChatLine
+    let preview: (Int) -> Void
+    private var perRow: Int { urls.count == 4 ? 2 : MomentsTheme.gridColumns }
+
+    var body: some View {
+        if urls.count == 1 {
+            MomentRemoteImage(url: urls[0], line: line, fill: false, preview: { preview(0) })
+                .frame(maxHeight: MomentsTheme.singleImageMaxHeight, alignment: .leading)
+                .containerRelativeFrame(.horizontal, alignment: .leading) { width, _ in
+                    width * MomentsTheme.singleImageWidthRatio
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("moment-image-\(momentID)")
+        } else {
+            Grid(horizontalSpacing: MomentsTheme.gridSpacing, verticalSpacing: MomentsTheme.gridSpacing) {
+                ForEach(Array(stride(from: 0, to: urls.count, by: perRow)), id: \.self) { start in
+                    GridRow {
+                        ForEach(0..<MomentsTheme.gridColumns, id: \.self) { column in
+                            let index = start + column
+                            if column < perRow, index < urls.count {
+                                MomentRemoteImage(url: urls[index], line: line, fill: true, preview: { preview(index) })
+                                    .aspectRatio(1, contentMode: .fit)
+                                    .clipped()
+                                    .accessibilityLabel("查看第\(index + 1)张照片，共\(urls.count)张")
+                                    .accessibilityIdentifier(index == 0 ? "moment-image-\(momentID)" : "moment-image-\(momentID)-\(index)")
+                            } else {
+                                Color.clear.aspectRatio(1, contentMode: .fit)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 private struct MomentRemoteImage: View {
     @EnvironmentObject private var theme: Theme
     let url: String
     let line: ChatLine
+    var fill = false
     var preview: (() -> Void)? = nil
     @State private var image: UIImage?
     @State private var failed = false
@@ -661,32 +779,28 @@ private struct MomentRemoteImage: View {
         Group {
             if let image {
                 if let preview {
-                    Button(action: preview) {
-                        Image(uiImage: image).resizable().scaledToFit()
-                            .clipShape(RoundedRectangle(cornerRadius: theme.metric.radiusChip))
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                    }
-                    .accessibilityLabel("查看动态照片")
+                    Button(action: preview) { picture(image) }
+                        .accessibilityLabel("查看动态照片")
                 } else {
-                    Image(uiImage: image).resizable().scaledToFit()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .accessibilityLabel("动态照片")
+                    picture(image).accessibilityLabel("动态照片")
                 }
             } else if failed {
                 Button { retry += 1 } label: {
                     VStack(spacing: theme.metric.gapS) {
                         Image(systemName: "photo.badge.exclamationmark")
                             .font(theme.font.attachmentIcon)
-                        Text("图片未加载，点此重试").font(theme.font.caption)
+                        if !fill { Text("图片未加载，点此重试").font(theme.font.caption) }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(WX.card)
                 }
+                .accessibilityLabel("图片未加载，点此重试")
                 .accessibilityIdentifier("moment-image-retry")
             } else {
-                ProgressView("正在载入照片")
+                ZStack { WX.card; ProgressView() }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(WX.card)
+                    .frame(minHeight: fill ? nil : MomentsTheme.draftImageHeight)
+                    .accessibilityLabel("正在载入照片")
             }
         }
         .buttonStyle(.plain)
@@ -702,27 +816,55 @@ private struct MomentRemoteImage: View {
             } catch { failed = true }
         }
     }
+
+    @ViewBuilder private func picture(_ image: UIImage) -> some View {
+        if fill {
+            // 方格里铺满、多出来的裁掉，跟微信一样
+            Color.clear
+                .overlay { Image(uiImage: image).resizable().scaledToFill() }
+                .clipped()
+                .contentShape(Rectangle())
+        } else {
+            Image(uiImage: image).resizable().scaledToFit()
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        }
+    }
 }
 
+/// 点开大图：左右滑翻这条动态的每一张
 private struct MomentImagePreview: View {
     @EnvironmentObject private var theme: Theme
     @Environment(\.dismiss) private var dismiss
-    let url: String
+    let urls: [String]
     let line: ChatLine
+    @State private var index: Int
+
+    init(urls: [String], start: Int, line: ChatLine) {
+        self.urls = urls; self.line = line
+        _index = State(initialValue: min(max(start, 0), max(urls.count - 1, 0)))
+    }
+
     var body: some View {
         NavigationStack {
-            MomentRemoteImage(url: url, line: line)
-                .padding(theme.metric.pagePadding)
-                .background(WX.background.ignoresSafeArea())
-                .navigationTitle("照片")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("收起") { dismiss() }
-                            .accessibilityIdentifier("moment-image-close")
-                    }
+            TabView(selection: $index) {
+                ForEach(Array(urls.enumerated()), id: \.offset) { offset, url in
+                    MomentRemoteImage(url: url, line: line)
+                        .padding(theme.metric.pagePadding)
+                        .tag(offset)
                 }
-                .accessibilityIdentifier("moment-image-preview")
+            }
+            .tabViewStyle(.page(indexDisplayMode: urls.count > 1 ? .always : .never))
+            .indexViewStyle(.page(backgroundDisplayMode: .always))
+            .background(WX.background.ignoresSafeArea())
+            .navigationTitle(urls.count > 1 ? "\(index + 1)/\(urls.count)" : "照片")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("收起") { dismiss() }
+                        .accessibilityIdentifier("moment-image-close")
+                }
+            }
+            .accessibilityIdentifier("moment-image-preview")
         }.tint(WX.link)
     }
 }

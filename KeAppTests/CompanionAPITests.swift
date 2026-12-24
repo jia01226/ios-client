@@ -185,11 +185,14 @@ final class CompanionAPITests: XCTestCase {
     func testMomentImageOnlyPublicationUsesUploadURLAndPrivateVisibility() async throws {
         CompanionStub.handler = { request in
             XCTAssertEqual(request.url?.path, "/ke-test2/api/moments")
-            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: requestBody(request)!) as? [String: String])
-            XCTAssertEqual(body, ["content": "", "image": "/uploads/photo.jpg", "visibility": "private"])
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: requestBody(request)!) as? [String: Any])
+            XCTAssertEqual(body["content"] as? String, "")
+            XCTAssertEqual(body["image"] as? String, "/uploads/photo.jpg", "Older servers still get the first photo")
+            XCTAssertEqual(body["images"] as? [String], ["/uploads/photo.jpg", "/uploads/second.jpg"])
+            XCTAssertEqual(body["visibility"] as? String, "private")
             return (200, #"{"id":7,"session_id":9,"reply_due_at":"2026-10-11 12:00:00"}"#)
         }
-        try await api().addMoment(content: "", image: "/uploads/photo.jpg")
+        try await api().addMoment(content: "", images: ["/uploads/photo.jpg", "/uploads/second.jpg"])
     }
 
     func testMomentUploadImageReadKeepsSelectedLinePrefix() async throws {

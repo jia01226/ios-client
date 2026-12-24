@@ -75,6 +75,14 @@ struct RemoteMoment: Decodable, Identifiable, Sendable {
     let user_liked: Int
     let ai_liked: Int
     let comments: [RemoteMomentComment]
+    /// 12-24 一条最多九张；旧服务器没有这个字段，只看 image
+    var images: [String]? = nil
+
+    var photoURLs: [String] {
+        let list = (images ?? []).filter { !$0.isEmpty }
+        if !list.isEmpty { return Array(list.prefix(MomentsDraftStore.maximumPhotos)) }
+        return image.map { $0.isEmpty ? [] : [$0] } ?? []
+    }
 }
 
 struct RemoteMomentComment: Decodable, Identifiable, Sendable {

@@ -1540,8 +1540,10 @@ actor APIClient {
         try await writeResource("/api/diary/delete", body: ["id": id])
     }
 
-    func addMoment(content: String, image: String = "") async throws {
-        try await writeResource("/api/moments", body: ["content": content, "image": image, "visibility": "private"])
+    /// `image` keeps the first photo for servers that only know one; `images` carries all of them.
+    func addMoment(content: String, images: [String] = []) async throws {
+        try await writeResource("/api/moments", body: ["content": content, "image": images.first ?? "",
+                                                       "images": images, "visibility": "private"])
     }
 
     func setMomentLike(id: Int, liked: Bool) async throws {

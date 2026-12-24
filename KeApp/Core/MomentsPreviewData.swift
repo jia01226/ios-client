@@ -9,7 +9,9 @@ enum MomentsPreviewData {
     private static var failedPublish = false
     private static var rows: [[String: Any]] = [
         ["id": 702, "session_id": 1, "author": "user", "content": "给今天留一张照片。",
-         "image": "/uploads/companion-preview.png", "visibility": "private", "reply_status": "done",
+         "image": "/uploads/companion-preview.png",
+         "images": ["/uploads/companion-preview.png", "/uploads/companion-preview.png", "/uploads/companion-preview.png"],
+         "visibility": "private", "reply_status": "done",
          "ai_liked": 1, "user_liked": 0, "created_at": "2026-10-11 10:30:00",
          "generated_by": "", "generation_model": "", "prompt_version": "", "comments": []],
         ["id": 701, "session_id": 1, "author": "ke", "content": "窗边的山茶开了。",
@@ -20,7 +22,7 @@ enum MomentsPreviewData {
             ["id": 801, "moment_id": 701, "session_id": 1, "author": "ke", "content": "留给你慢慢看。",
              "reply_status": "none", "created_at": "2026-10-11 10:01:00",
              "generated_by": "chat_ai", "generation_model": "", "prompt_version": ""],
-            ["id": 802, "moment_id": 701, "session_id": 1, "author": "user", "content": "我看见啦。",
+            ["id": 802, "moment_id": 701, "session_id": 1, "author": "user", "content": "回复柯：我看见啦。",
              "reply_status": "done", "created_at": "2026-10-11 10:02:00",
              "generated_by": "", "generation_model": "", "prompt_version": ""]
          ]]
@@ -51,11 +53,12 @@ enum MomentsPreviewData {
                 failedPublish = true
                 return error("preview publish failure", status: 503)
             }
-            let image = fields["image"] as? String ?? ""
+            let images = (fields["images"] as? [String] ?? []).filter { !$0.isEmpty }
+            let image = images.first ?? fields["image"] as? String ?? ""
             guard !content.isEmpty || !image.isEmpty else { return error("empty") }
             let id = nextMomentID; nextMomentID += 1
             rows.insert(["id": id, "session_id": 1, "author": "user", "content": content,
-                         "image": image, "visibility": "private", "reply_status": "pending",
+                         "image": image, "images": images, "visibility": "private", "reply_status": "pending",
                          "ai_liked": 0, "user_liked": 0, "created_at": "2026-10-11 11:00:00",
                          "generated_by": "", "generation_model": "", "prompt_version": "", "comments": []], at: 0)
             return (200, json(["id": id, "session_id": 1, "reply_due_at": "2026-10-11 11:05:00"]))

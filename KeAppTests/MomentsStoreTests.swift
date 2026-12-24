@@ -37,22 +37,22 @@ final class MomentsStoreTests: XCTestCase {
         let (suite, defaults) = makeDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
         let api = MomentsFake(); let store = store(api, defaults: defaults); await store.load()
-        assertAsyncFalse(await store.publish(content: "  ", image: ""))
-        assertAsyncTrue(await store.publish(content: "", image: "/uploads/a.jpg"))
+        assertAsyncFalse(await store.publish(content: "  ", images: []))
+        assertAsyncTrue(await store.publish(content: "", images: ["/uploads/a.jpg", "/uploads/b.jpg"]))
         await store.like(api.rows[0])
-        XCTAssertEqual(api.writes, ["post::/uploads/a.jpg", "like:1:true"])
+        XCTAssertEqual(api.writes, ["post::/uploads/a.jpg,/uploads/b.jpg", "like:1:true"])
     }
     func testConfirmedWriteWithFailedRefreshDoesNotInviteDuplicatePublication() async {
         let (suite, defaults) = makeDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
         let api = MomentsFake(); let store = store(api, defaults: defaults); await store.load()
         api.readFails = true
-        assertAsyncTrue(await store.publish(content: "draft", image: ""))
+        assertAsyncTrue(await store.publish(content: "draft", images: []))
         XCTAssertEqual(api.writes.count, 1)
         XCTAssertEqual(store.moments.count, 2)
         XCTAssertEqual(store.error, "已保存，列表暂时没有刷新成功，请下拉重试。")
         api.writeFails = true
-        assertAsyncFalse(await store.publish(content: "draft two", image: ""))
+        assertAsyncFalse(await store.publish(content: "draft two", images: []))
         XCTAssertNotNil(store.error)
     }
     func testActivityIsOnlyAcknowledgedAfterSuccessfulListAndPersistsPerScope() async {
@@ -87,10 +87,10 @@ final class MomentsStoreTests: XCTestCase {
         let api = MomentsFake(); let store = store(api, defaults: defaults); await store.load()
         var resumeWrite: CheckedContinuation<Void, Never>?
         api.beforeWrite = { await withCheckedContinuation { resumeWrite = $0 } }
-        let write = Task { await store.publish(content: "once", image: "") }
+        let write = Task { await store.publish(content: "once", images: []) }
         while resumeWrite == nil { await Task.yield() }
         XCTAssertTrue(store.saving)
-        assertAsyncFalse(await store.publish(content: "twice", image: ""))
+        assertAsyncFalse(await store.publish(content: "twice", images: []))
         resumeWrite?.resume()
         assertAsyncTrue(await write.value)
         XCTAssertEqual(api.writes, ["post:once:"])
@@ -127,7 +127,7 @@ private final class MomentsFake: MomentsAPI {
         await beforeWrite?()
         if writeFails { throw URLError(.notConnectedToInternet) }; writes.append(value)
     }
-    func addMoment(content: String, image: String) async throws { try await record("post:\(content):\(image)") }
+    func addMoment(content: String, images: [String]) async throws { try await record("post:\(content):\(images.joined(separator: ","))") }
     func setMomentLike(id: Int, liked: Bool) async throws { try await record("like:\(id):\(liked)") }
     func addMomentComment(id: Int, content: String) async throws { try await record("comment:\(id):\(content)") }
     func editMoment(id: Int, content: String) async throws { try await record("edit:\(id):\(content)") }

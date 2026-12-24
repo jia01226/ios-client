@@ -9,7 +9,7 @@ struct MomentsActivity: Decodable, Sendable {
 protocol MomentsAPI {
     func fetchMoments() async throws -> [RemoteMoment]
     func fetchMomentsActivity() async throws -> MomentsActivity
-    func addMoment(content: String, image: String) async throws
+    func addMoment(content: String, images: [String]) async throws
     func setMomentLike(id: Int, liked: Bool) async throws
     func addMomentComment(id: Int, content: String) async throws
     func editMoment(id: Int, content: String) async throws
@@ -72,10 +72,11 @@ final class MomentsStore: ObservableObject {
         }
     }
 
-    func publish(content: String, image: String) async -> Bool {
+    func publish(content: String, images: [String]) async -> Bool {
         let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty || !image.isEmpty else { return false }
-        return await write { try await self.api.addMoment(content: text, image: image) }
+        let photos = images.filter { !$0.isEmpty }
+        guard !text.isEmpty || !photos.isEmpty, photos.count <= MomentsDraftStore.maximumPhotos else { return false }
+        return await write { try await self.api.addMoment(content: text, images: photos) }
     }
     func like(_ moment: RemoteMoment) async {
         guard let current = moments.first(where: { $0.id == moment.id }) else { return }

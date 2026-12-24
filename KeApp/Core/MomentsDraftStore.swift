@@ -1,33 +1,42 @@
 import Foundation
 import Combine
 
+/// One selected photo in an unsent post. `uploadedURL` is empty until the upload is confirmed.
+struct MomentDraftPhoto: Identifiable, Equatable {
+    let id: String
+    let data: Data
+    var uploadedURL = ""
+}
+
 /// Unsent words belong to the selected line and survive leaving the play tab.
 /// Photos have separate files, referenced only by an atomically saved manifest.
 @MainActor
 final class MomentsDraftStore: ObservableObject {
+    /// 12-24 她：朋友圈要像微信那样最多九张
+    static let maximumPhotos = 9
+
     @Published var text: String { didSet { if text != oldValue && !updatingPost { saveMetadata() } } }
-    @Published var imageData: Data? {
-        didSet {
-            guard imageData != oldValue, !updatingPost else { return }
-            updatingPost = true
-            uploadedImage = ""
-            updatingPost = false
-            saveImage()
-        }
-    }
-    @Published var uploadedImage: String { didSet { if uploadedImage != oldValue && !updatingPost { saveMetadata() } } }
+    @Published private(set) var photos: [MomentDraftPhoto]
     @Published var textDrafts: [String: String] { didSet { if textDrafts != oldValue { saveMetadata() } } }
     @Published private(set) var persistenceError: String?
 
+    var remainingPhotoSlots: Int { max(0, Self.maximumPhotos - photos.count) }
+    var allPhotosUploaded: Bool { photos.allSatisfy { !$0.uploadedURL.isEmpty } }
+
+    private struct StoredPhoto: Codable {
+        var file: String
+        var uploaded = ""
+    }
     private struct Metadata: Codable {
         var text = ""
-        var uploadedImage = ""
         var textDrafts: [String: String] = [:]
+        var photos: [StoredPhoto]?
+        // Single-photo drafts written before 12-24.
+        var uploadedImage: String?
         var photoFileName: String?
     }
     private let directory: URL
     private var metadataURL: URL { directory.appendingPathComponent("draft.json") }
-    private var photoFileName: String?
     private var updatingPost = false
     private var metadataFailed = false
     private var imageFailed = false
@@ -41,36 +50,68 @@ final class MomentsDraftStore: ObservableObject {
         let metadataURL = draftDirectory.appendingPathComponent("draft.json")
         let metadata = (try? Data(contentsOf: metadataURL))
             .flatMap { try? JSONDecoder().decode(Metadata.self, from: $0) } ?? Metadata()
+        let stored = metadata.photos
+            ?? metadata.photoFileName.map { [StoredPhoto(file: $0, uploaded: metadata.uploadedImage ?? "")] } ?? []
         // Unreferenced images must never resurrect a cleared or already published draft.
-        let name = metadata.photoFileName.flatMap { $0 == URL(fileURLWithPath: $0).lastPathComponent ? $0 : nil }
-        let photo = name.flatMap { try? Data(contentsOf: draftDirectory.appendingPathComponent($0)) }
         text = metadata.text
-        imageData = photo
-        photoFileName = photo == nil ? nil : name
-        uploadedImage = photo == nil ? "" : metadata.uploadedImage
+        photos = stored.prefix(Self.maximumPhotos).compactMap { item in
+            guard item.file == URL(fileURLWithPath: item.file).lastPathComponent,
+                  let data = try? Data(contentsOf: draftDirectory.appendingPathComponent(item.file)) else { return nil }
+            return MomentDraftPhoto(id: item.file, data: data, uploadedURL: item.uploaded)
+        }
         textDrafts = metadata.textDrafts
+        if metadata.photos == nil && metadata.photoFileName != nil { saveMetadata() }
+    }
+
+    /// Appends up to the remaining slots. Each image file exists before the manifest refers to it.
+    func addPhotos(_ items: [Data]) {
+        var added: [MomentDraftPhoto] = []
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            for data in items.prefix(remainingPhotoSlots) {
+                let name = UUID().uuidString + ".jpg"
+                try data.write(to: directory.appendingPathComponent(name), options: .atomic)
+                added.append(MomentDraftPhoto(id: name, data: data))
+            }
+            imageFailed = false
+        } catch { imageFailed = true }
+        photos += added
+        saveMetadata()
+    }
+
+    func removePhoto(_ id: String) {
+        guard photos.contains(where: { $0.id == id }) else { return }
+        photos.removeAll { $0.id == id }
+        imageFailed = false
+        if saveMetadata() { removeFile(id) }
+    }
+
+    func markUploaded(_ id: String, url: String) {
+        guard let index = photos.firstIndex(where: { $0.id == id }) else { return }
+        photos[index].uploadedURL = url
+        saveMetadata()
     }
 
     /// A confirmed publication clears its draft, preserving unfinished comments.
     func clearPost() {
-        let oldPhoto = photoFileName
+        let oldPhotos = photos.map(\.id)
         updatingPost = true
-        text = ""; imageData = nil; uploadedImage = ""; photoFileName = nil
+        text = ""; photos = []
         updatingPost = false
         imageFailed = false
-        if saveMetadata() { removePhoto(oldPhoto) }
+        if saveMetadata() { oldPhotos.forEach(removeFile) }
     }
 
     @discardableResult private func saveMetadata() -> Bool {
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            if text.isEmpty && uploadedImage.isEmpty && textDrafts.isEmpty && photoFileName == nil {
+            if text.isEmpty && textDrafts.isEmpty && photos.isEmpty {
                 if FileManager.default.fileExists(atPath: metadataURL.path) {
                     try FileManager.default.removeItem(at: metadataURL)
                 }
             } else {
-                let metadata = Metadata(text: text, uploadedImage: uploadedImage,
-                                        textDrafts: textDrafts, photoFileName: photoFileName)
+                let metadata = Metadata(text: text, textDrafts: textDrafts,
+                                        photos: photos.map { StoredPhoto(file: $0.id, uploaded: $0.uploadedURL) })
                 try JSONEncoder().encode(metadata).write(to: metadataURL, options: .atomic)
             }
             metadataFailed = false
@@ -79,30 +120,8 @@ final class MomentsDraftStore: ObservableObject {
         return !metadataFailed
     }
 
-    private func saveImage() {
-        let oldPhoto = photoFileName
-        do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            if let imageData {
-                let name = UUID().uuidString + ".jpg"
-                try imageData.write(to: directory.appendingPathComponent(name), options: .atomic)
-                photoFileName = name
-            } else { photoFileName = nil }
-            imageFailed = false
-            // Install the new reference only after its image exists. Cleanup is safe
-            // after the manifest changes, including when the app stops between steps.
-            if saveMetadata() { removePhoto(oldPhoto) }
-        } catch {
-            imageFailed = true
-            // Do not present the previous photo as the newly selected one on restart.
-            photoFileName = nil
-            saveMetadata()
-        }
-        updateError()
-    }
-
-    private func removePhoto(_ name: String?) {
-        guard let name, name != photoFileName else { return }
+    private func removeFile(_ name: String) {
+        guard !photos.contains(where: { $0.id == name }) else { return }
         try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
     }
 
