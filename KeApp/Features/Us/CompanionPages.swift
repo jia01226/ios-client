@@ -61,7 +61,11 @@ struct CompanionPages: View {
         .custom("NotoSerifSC-Regular", size: size, relativeTo: style)
     }
 
-    init(page: CompanionPage, line: ChatLine) {
+    init(page: CompanionPage, line: ChatLine, newAnniversaryDate: Date? = nil) {
+        if page == .anniversaries, let newAnniversaryDate {
+            _selectedDate = State(initialValue: newAnniversaryDate)
+            _editing = State(initialValue: true)
+        }
         self.page = page
         api = APIClient(baseURL: line.apiBaseURL)
     }

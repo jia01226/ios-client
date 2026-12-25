@@ -3,13 +3,8 @@ import SwiftUI
 import UIKit
 #endif
 
-// 140：「我们」页换成清冷水彩（Design/UsWatercolorReview，她 10-29 定的）：
-// 页首团子小鱼依偎无叶山茶、Didot 细数字；日期下面就是班次，不再单列班次卡片；月历在首页原地展开收起；
-// 荷包、食单、药盒、纸条两列纯文字。锦鲤池拿掉了（换之前的样子在 backup/us-pond-before-watercolor-1029 分支）。
-// 数据照旧是真的：纪念日、排班、月经、亲密、寄语都沿用 UsViewModel / PeriodStore / LoveLogStore / 小本子；
-// 1116 她：一屏放下不用滑——月历常驻展开（不再有周历、展开收起）；荷包、纸条、「柯留下的话」拿掉，药盒挪去「柯的」，
-// 食单以后挪进记忆库；日历里能记看医生这类日程、到点提醒（CalendarEvents.swift），有日程的那天挂个小点。
-// 点一天还是打开原来那张当天面板（排班、月经来了走了、亲密几次）。
+// 「我们」：页首切换纪念日与倒数日，月历三面共用日期。
+// 预约按分钟从近期列表收起，点日期仍可查看和编辑历史。
 
 struct UsPondView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -36,19 +31,12 @@ struct UsPondView: View {
     @State private var poopDay = Date.now
     @State private var editingPoop: PoopLog?
     @State private var month = Calendar.current.dateInterval(of: .month, for: .now)?.start ?? .now
-    /// 12-03 她：「滑动计数」「每天只滑一次」「切到别的也滑」——记着今天滑过没有；换纪念日那一下也滑
-    @AppStorage("us.hero.rolledDay") private var heroRolledDay = ""
-    @State private var heroRolling = false
-    @State private var heroRollTick = 0
     /// 11-25 她：「翻月有点卡，还容易误触到具体日子」——月历跟着手指走；在滑就不算点格子
     @State private var swipeX: CGFloat = 0
     @State private var swiping = false
     @State private var tapQuietUntil = Date.distantPast
     /// 1116：她自己记的日程（看医生的号），存在这台手机上
     @ObservedObject private var events = CalendarEventStore.shared
-    @State private var floating = false
-    /// 11-17 她：「天数是滚轮滑动，改成往上滑」——这次往哪边滚（往上划 = 下一个，数字从下面滚上来）
-    @State private var rollingUp = true
     @State private var editDay: PondDay?
     /// 11-28 删掉某一次经期前先问一声
     @State private var deletingPeriod: RemotePeriod?
@@ -56,7 +44,6 @@ struct UsPondView: View {
     @State private var openEvent: CalendarEvent?
     @State private var open: PondEntry?
     @State private var choosingAnniversary = false
-    @State private var managingDates = false
     @AppStorage("us.hero.anniversary") private var heroID = "together"
     /// 126：底栏浮在页面上，滚到最底时让出它那一截
     @Environment(\.floatingDockInset) private var dockInset
@@ -91,7 +78,18 @@ struct UsPondView: View {
         // 左右和下边不剪（翻月时月历会横着挪，底下要能滑到浮着的底栏后面）
         .clipShape(ClipTopEdgeOnly())
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        // 11-30 她选「最统一」：不再铺纸，透出底下跟聊天同一层底色（RootTabView 的 AppAtmosphere）
+        .backgroundPreferenceValue(DayBloomAnchor.self) { placement in
+            if let placement {
+                GeometryReader { geo in
+                    let frame = geo[placement.bounds]
+                    let size = min(frame.width * 0.69, 328)
+                    CamelliaBloom(motion: .date, phase: placement.phase)
+                        .frame(width: size, height: size)
+                        .position(x: frame.minX + frame.width * 0.90, y: frame.minY + 44)
+                }
+                .allowsHitTesting(false)
+            }
+        }
         .foregroundStyle(Cool.ink)
         // 137：切过来照样刷新；回前台 5 分钟内拉过就不再整页重拉（没告诉上柯的「走了」还是会再送）
         // 11-18 她：「底栏切换 tab，我们这里会有点卡」——每次切过来都整页重拉、拉回来又一样样重画。
@@ -120,133 +118,25 @@ struct UsPondView: View {
             .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $choosingAnniversary) { anniversarySheet }
-        .sheet(isPresented: $managingDates, onDismiss: { Task { await vm.loadReminders() } }) {
-            CompanionPages(page: .anniversaries, line: line).environmentObject(Theme.shared)
-        }
         .fullScreenCover(item: $open) { entry in page(entry).swipeBackToClose { open = nil; Task { await book.load(); await notes.load() } } }
     }
 
-    // MARK: 页首：在一起的日子 + 团子小鱼
+    // MARK: 我们的日子
 
-    private var verseEn: String { book.snapshot?.verse?.en ?? stores.savedVerse?.en ?? "With you, even ordinary days shine." }
-    private var verseZh: String { book.snapshot?.verse?.zh ?? stores.savedVerse?.zh ?? "和你一起，平常的日子也有光。" }
-
-    private func eyebrow(_ a: Anniversary) -> String { a.id == "together" ? "在一起的日子" : Self.shortName(a) }
+    private var ourDays: [OurDay] {
+        vm.anniversaries.map { a in
+            let n = numbers(a)
+            let date = n.past ? a.date : Calendar.current.date(byAdding: .day, value: n.days, to: .now) ?? a.date
+            return OurDay(id: a.id, title: Self.shortName(a), date: date,
+                          days: n.days, countdown: !n.past)
+        }
+    }
 
     private var heroBlock: some View {
-        // 插画浮在右上，字照常从左排到右：插画在天数旁边，下面两行字从它底下过（不再跟插画抢同一行的宽度）
-        ZStack(alignment: .topTrailing) {
-            VStack(alignment: .leading, spacing: 0) {
-                // 1116 她：左右转一下就能换日子（在一起、我的生日、柯的生日……），数字跟着转过去
-                Group {
-                    if let a = hero {
-                        let n = numbers(a)
-                        // 106：点名字换成别的纪念日（还有几天、今天是……）
-                        // 11-17 她：「上面的说明也会动」——名字原地淡入淡出，不跟着走
-                        Button { choosingAnniversary = true } label: {
-                            Text(eyebrow(a)).font(KeFont.body(12, .medium)).tracking(2)
-                                .foregroundStyle(Cool.pinkText)
-                                .id("eyebrow-" + a.id)
-                                .transition(.opacity)
-                                .frame(minHeight: 32, alignment: .leading).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("换一个纪念日，现在是\(Self.shortName(a))")
-                        .accessibilityIdentifier("us-anniversary-pick")
-                        // 11-17 她：「天数是滚轮滑动，改成往上滑」——一格窗口里，旧的数字往上滚出去、新的从下面滚上来
-                        ZStack(alignment: .bottomLeading) {
-                            HStack(alignment: .lastTextBaseline, spacing: 6) {
-                                OdometerNumber(text: n.number,
-                                               font: n.number == "今天" ? KeFont.title(36, .largeTitle) : KeFont.number(56),
-                                               color: Cool.number, animate: heroRolling && !reduceMotion)
-                                    .lineLimit(1).minimumScaleFactor(0.6)
-                                    .id("odometer-\(a.id)-\(heroRollTick)")
-                                Text(n.unit).font(KeFont.title(22)).foregroundStyle(Cool.ink)
-                            }
-                            .id("number-" + a.id)
-                            .transition(rollTransition)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 68, maxHeight: 68, alignment: .bottomLeading)
-                        .clipped()
-                        .accessibilityElement(children: .combine)
-                        .accessibilityHint("往上划换下一个日子，往下划换回上一个")
-                    }
-                }
-                // 原型那两行：一句中文、一行斜体英文（她：留白克制，日期那行挪到纪念日面板里看）
-                Text(verseZh).font(KeFont.title(14, .footnote)).tracking(0.6).lineSpacing(6).foregroundStyle(Cool.secondary)
-                    .lineLimit(2).fixedSize(horizontal: false, vertical: true).padding(.top, 10)
-                Text(verseEn).font(KeFont.script(18, .footnote)).tracking(0.4).lineSpacing(3).foregroundStyle(Cool.faint)
-                    .lineLimit(2).fixedSize(horizontal: false, vertical: true).padding(.top, 7)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Image("UsFishCamellia").resizable().scaledToFit()
-                .containerRelativeFrame(.horizontal) { w, _ in min(190, w * 0.44) }
-                .offset(x: 16, y: floating ? -14 : -9)
-                // 11-16 她：「日历下方的提醒在动」——以前用 withAnimation(repeatForever) 起浮，
-                // 同一拍里排出来的日程行也被卷进这个永远来回的动画，一直上下晃。动画只挂在小鱼自己身上。
-                .animation(reduceMotion ? nil : .easeInOut(duration: 3.4).repeatForever(autoreverses: true), value: floating)
-                .opacity(0.92)
-                // 1116 她：点小鱼也能挑日子（加生日、纪念日）
-                .contentShape(Rectangle())
-                .onTapGesture { choosingAnniversary = true }
-                .accessibilityHidden(true)
-        }
-        // 1116：整块都能划（插画上也行），不是只有字那一小块
-        .contentShape(Rectangle())
-        .simultaneousGesture(heroSwipe)
-        .sensoryFeedback(.selection, trigger: heroID)
-        // 小鱼轻轻浮着；系统开了「减弱动态效果」就不动
-        .onAppear {
-            heroRollIfNewDay()
-            guard !reduceMotion, !floating else { return }
-            floating = true
-        }
-        .onChange(of: scenePhase) { _, phase in if phase == .active { heroRollIfNewDay() } }
-    }
-
-    /// 12-03：今天第一次看到页首（打开、或者过了零点回到前台），天数从 0 滑一次；同一天再进来就静着
-    private func heroRollIfNewDay() {
-        let today = HomeReminderCoordinator.dayKey(.now)
-        guard heroRolledDay != today else { return }
-        heroRolledDay = today
-        heroRolling = true
-        heroRollTick += 1
-    }
-
-    /// 11-17 她：「左滑卡卡的」「改成往上滑」——手指划的时候什么都不跟着动（以前整块跟手走、每帧重排，就卡），
-    /// 松手时看方向：往上划换下一个，往下划换回上一个，数字像滚轮一样滚一格，轻轻震一下。
-    private var heroSwipe: some Gesture {
-        DragGesture(minimumDistance: 12)
-            .onEnded { value in
-                let dy = value.translation.height, dx = value.translation.width
-                guard abs(dy) > abs(dx) * 1.2,
-                      abs(dy) > 28 || abs(value.predictedEndTranslation.height) > 90 else { return }
-                cycleAnniversary(dy < 0 ? 1 : -1)
-            }
-    }
-
-    private var rollTransition: AnyTransition {
-        guard !reduceMotion else { return .opacity }
-        // 12-03：新的那个数自己从 0 滑上来（OdometerNumber），这里只让它淡进来，旧的照旧滚出去，不叠两层动
-        return .asymmetric(
-            insertion: .opacity,
-            removal: .move(edge: rollingUp ? .top : .bottom).combined(with: .opacity)
-        )
-    }
-
-    /// 1116：换到上/下一个纪念日——先转到侧面，换完再从另一侧转回来（像翻牌）
-    private func cycleAnniversary(_ step: Int) {
-        let list = vm.anniversaries
-        guard list.count > 1 else { return }
-        let index = list.firstIndex { $0.id == heroID } ?? 0
-        let next = list[(index + step + list.count) % list.count]
-        guard next.id != heroID else { return }
-        heroRolling = true   // 12-03 她：切到别的也滑
-        guard !reduceMotion else { heroID = next.id; return }
-        // 先把方向定下来、画一遍，旧数字才知道该往哪边滚出去；下一拍再换
-        rollingUp = step > 0
-        DispatchQueue.main.async {
-            withAnimation(.spring(response: 0.46, dampingFraction: 0.92)) { heroID = next.id }
+        TimelineView(.everyMinute) { _ in
+            OurDaysHeader(month: month, name: Self.monthNames[Calendar.current.component(.month, from: month) - 1],
+                          days: ourDays, selection: $heroID) { choosingAnniversary = true }
+                .padding(.horizontal, -28)
         }
     }
 
@@ -288,7 +178,7 @@ struct UsPondView: View {
     // MARK: 这一周 / 月历（原地展开）
 
     private static var mondayCalendar: Calendar { var c = Calendar.current; c.firstWeekday = 2; return c }
-    private static let monthNames = ["一月", "二月", "三月", "四月", "五月", "六月", "七月", "八月", "九月", "十月", "十一月", "十二月"]
+    static let monthNames = ["一月", "二月", "三月", "四月", "五月", "六月", "七月", "八月", "九月", "十月", "十一月", "十二月"]
     private static let weekdayNames = ["一", "二", "三", "四", "五", "六", "日"]
 
     private var calendarHeader: some View {
@@ -303,11 +193,8 @@ struct UsPondView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("上个月")
-                // 不在本月时点年月回到本月（原来那个「回到本月」挪到这里，顶上放不下了）
                 Button { if !vm.isCurrentMonth(month) { month = vm.startOfMonth(for: .now) } } label: {
-                    // 11-28 她：「优化视觉层级」——年月是日历的标题，跟数字一个颜色、大一号；箭头退到最淡
-                    // 11-30 统一：年月用宋体；今年只写「11 月」，别的年份才带年
-                    Text(Self.yearMonth(month)).font(KeFont.title(18))
+                    Text("本月").font(KeFont.title(15, .body))
                         .foregroundStyle(vm.isCurrentMonth(month) ? Cool.ink : Cool.mauve)
                         .lineLimit(1).fixedSize()
                         .frame(minHeight: 44).contentShape(Rectangle())
@@ -330,7 +217,7 @@ struct UsPondView: View {
         // 11-29：只有六行，不用 LazyVGrid——懒加载会在滑的时候现搭格子，一卡一卡的
         let cells = vm.monthCells(for: month)
         let rows = stride(from: 0, to: cells.count, by: 7).map { Array(cells[$0..<min($0 + 7, cells.count)]) }
-        return VStack(spacing: 10) {
+        return VStack(spacing: rows.count > 5 ? 4 : 12) {
             HStack(spacing: 0) {
                 ForEach(Self.weekdayNames, id: \.self) { name in
                     Text(name).font(KeFont.body(12)).foregroundStyle(Cool.secondary)
@@ -412,17 +299,18 @@ struct UsPondView: View {
                     VStack(alignment: .leading, spacing: 0) { heroAndCalendar }
                         .padding(.horizontal, 28)
                         .padding(.top, 8)
-                        .padding(.bottom, dockInset)
-                        .frame(maxWidth: .infinity, minHeight: height, alignment: .topLeading)
+                        .frame(maxWidth: .infinity, minHeight: max(0, height - dockInset), alignment: .topLeading)
 
                     VStack(alignment: .leading, spacing: 28) {
-                        upcomingSection(viewportHeight: height)
+                        TimelineView(.everyMinute) { tick in
+                            upcomingSection(viewportHeight: height, now: tick.date)
+                        }
                         monthOverview
                     }
                     .padding(.horizontal, 28)
                     .padding(.top, 24)
                     .padding(.bottom, 24 + dockInset)
-                    .frame(maxWidth: .infinity, minHeight: height, alignment: .topLeading)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
 
                 }
             }
@@ -434,17 +322,8 @@ struct UsPondView: View {
 
     // MARK: 接下来（日历下面的日程行）
 
-    /// 1116 她：「提醒在下面，就是多几行，比如预约几号去哪里看医生挂号」。
-    /// 只列今天起最近的 6 条，按时间排；点一行还是打开那天的面板。
-    private func upcomingSection(viewportHeight: CGFloat) -> some View {
-        let upcoming = Array(
-            events.events
-                .filter { $0.start >= Calendar.current.startOfDay(for: .now) }
-                .sorted { $0.start < $1.start }
-                .prefix(30)
-        )
-        let guess = nextPeriodGuess
-        _ = guess
+    private func upcomingSection(viewportHeight: CGFloat, now: Date) -> some View {
+        let upcoming = CalendarEvent.upcoming(events.events, now: now)
         let count = upcoming.count
         return VStack(alignment: .leading, spacing: 12) {
             // 11-30 她：「接下来 · N 件事」那行字和中间的小点都不要了；读屏还是先读这一句
@@ -452,9 +331,7 @@ struct UsPondView: View {
                 .accessibilityElement()
                 .accessibilityLabel("接下来 \(count) 件事")
                 .accessibilityAddTraits(.isHeader)
-            if count == 0 {
-                Text("这几天没有要记着的事").font(KeFont.body(14)).foregroundStyle(Cool.secondary)
-            } else {
+            if count > 0 {
                 // 11-28 她比完选了卡片
                 // 11-30：一屏放不下时最多 4 张，多的点「还有 N 件」再展开
                 let shown = agendaExpanded ? upcoming : Array(upcoming.prefix(4))
@@ -573,14 +450,22 @@ struct UsPondView: View {
             .frame(width: 44, height: 48)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white))
             VStack(alignment: .leading, spacing: 4) {
-                Text(Self.eventTitle(event)).font(KeFont.body(15, .medium)).foregroundStyle(KeColor.ink).lineLimit(1)
-                if !detail.isEmpty { Text(detail).font(KeFont.body(12)).foregroundStyle(KeColor.inkSoft).lineLimit(1) }
+                Text(event.isVisit && event.title == "看医生" && !event.note.isEmpty
+                     ? "就医 · " + Self.eventTitle(event) : Self.eventTitle(event))
+                    .font(KeFont.body(15, .medium)).foregroundStyle(KeColor.ink).lineLimit(event.isVisit ? 2 : 1)
+                if !detail.isEmpty {
+                    Text(detail).font(KeFont.body(12)).foregroundStyle(KeColor.inkSoft).lineLimit(event.isVisit ? 3 : 1)
+                }
+                if event.isVisit {
+                    Text(DayEventsSection.alertLine(event)).font(KeFont.body(12))
+                        .foregroundStyle(KeColor.noteText).fixedSize(horizontal: false, vertical: true)
+                }
             }
             Spacer(minLength: 6)
             // 11-28 她：时间前面加「明天 · 周日」「后天 · 周一」「4 天后 · 周三」
             VStack(alignment: .trailing, spacing: 3) {
                 Text(Self.relativeDay(event.start) + " · 周\(weekday)").font(KeFont.body(12, .medium)).foregroundStyle(KeColor.noteText)
-                Text(event.start.formatted(.dateTime.hour().minute())).font(KeFont.body(12)).foregroundStyle(KeColor.inkSoft)
+                Text(CalendarEventStore.timeFormatter.string(from: event.start)).font(KeFont.number(17, .body)).foregroundStyle(KeColor.ink)
             }
             .fixedSize()
         }
@@ -782,18 +667,17 @@ struct UsPondView: View {
         let period = isPeriod(date)
         let times = love.count(on: date)
         let dayEvents = events.events(on: date)
-        // 1116：没排班的那天，格子下面写第一个日程的名字（像苹果月历那样）；有班照旧写班
         let shiftName = vm.shift(on: date).map { vm.shiftDisplay($0, on: date) }
-        let firstEvent = dayEvents.first
-        let label: String? = shiftName ?? firstEvent.map { ($0.title == "看医生" || $0.title == "就医") ? "就医" : Self.cellLabel($0) }
-        // 字调到很大时，班次只写第一个字（白 / 夜 / 休），七格不挤爆
-        let shown = label.map { typeSize >= .accessibility1 ? String($0.prefix(1)) : $0 }
-        // 11-28 她给的样子：班次 / 日程是带淡底色的小标签，一类一个颜色
+        let visit = dayEvents.contains(where: \.isVisit)
+        let label = shiftName ?? dayEvents.first.map(Self.cellLabel)
+        let shown = visit ? CalendarEvent.visitLabel(shift: shiftName)
+            : label.map { typeSize >= .accessibility1 ? String($0.prefix(1)) : $0 }
         let tag: KeTagStyle = {
+            if visit { return KeTag.doctor }
             if let n = shiftName {
                 return n.contains("早") ? KeTag.morning : n.contains("副") ? KeTag.assist : n.contains("会") ? KeTag.meeting : KeTag.outing
             }
-            return label == "就医" ? KeTag.doctor : KeTag.outing
+            return KeTag.outing
         }()
         return Button {
             // 刚滑过月就不算点了这一天
@@ -821,15 +705,15 @@ struct UsPondView: View {
                     }
                     // 有安排但下面写的是班：数字底下挂一个小点
                     .overlay(alignment: .bottom) {
-                        if !dayEvents.isEmpty && shiftName != nil {
+                        if (!dayEvents.isEmpty && shiftName != nil && !visit) || dayEvents.count > 1 {
                             Circle().fill(Cool.mauve).frame(width: 5, height: 5).offset(y: 4)
                         }
                     }
                 if let shown {
                     // 11-30 她选 ③：不要底色小胶囊。早班 / 副班只写一个字；开会、就医、秋游这些写全、加粗，自己跳出来
-                    let isDailyShift = shiftName.map { $0.contains("早") || $0.contains("副") } ?? false
+                    let isDailyShift = !visit && (shiftName.map { $0.contains("早") || $0.contains("副") } ?? false)
                     Text(isDailyShift ? String(shown.prefix(1)) : shown)
-                        .font(KeFont.body(12, isDailyShift ? .medium : .semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                        .font(KeFont.body(visit ? 11 : 12, isDailyShift ? .medium : .semibold)).lineLimit(1).minimumScaleFactor(0.7)
                         .foregroundStyle(tag.text)
                         .frame(height: 22)
                         .opacity(isPast ? 0.6 : 1)
@@ -844,6 +728,7 @@ struct UsPondView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(vm.calendarDayAccessibilityLabel(date) + (period ? "，月经" : "") + (anniversary ? "，纪念日" : "")
                             + (times > 0 ? "，亲密 \(times) 次" : "")
+                            + (visit ? "，就医" : "")
                             + (dayEvents.isEmpty ? "" : "，\(dayEvents.count) 个日程"))
         .accessibilityHint("打开这一天：日程、排班、月经、亲密")
         .accessibilityIdentifier(vm.calendarDayIdentifier(date))
@@ -870,66 +755,29 @@ struct UsPondView: View {
     /// 「管理日期」里加的、还没到的日子（比如「下次见面」）也当倒数。
     /// 每年来一次的日子（生日）；它们按「下一次是几月几号」倒数
     private func isRecurring(_ a: Anniversary) -> Bool {
-        a.isYearly || a.id == "mine" || a.id == "ke" || a.title.contains("生日")
+        a.isLunar || a.isYearly || a.id == "mine" || a.id == "ke" || a.title.contains("生日")
     }
 
     private func countsDown(_ a: Anniversary) -> Bool {
         isRecurring(a) || a.date > Date.now
     }
 
-    private func numbers(_ a: Anniversary) -> (number: String, unit: String, line: String, past: Bool) {
-        let c = Calendar.current, comps = c.dateComponents([.year, .month, .day], from: a.date)
+    private func numbers(_ a: Anniversary) -> (days: Int, past: Bool) {
         if countsDown(a) {
-            // 生日按年循环（只看月日）；一次性的日子按真实日期倒数，隔一年以上也不会算少
-            let left = isRecurring(a) ? vm.daysUntil(a) : vm.daysAhead(to: a.date)
-            let line = a.isLunar
-                ? "每年" + LunarDay.label(month: a.lunarMonth ?? 1, day: a.lunarDay ?? 1)
-                : a.isYearly
-                ? "每年 \(comps.month ?? 0) 月 \(comps.day ?? 0) 日"
-                : "\(comps.year ?? 0) 年 \(comps.month ?? 0) 月 \(comps.day ?? 0) 日"
-            return left == 0 ? ("今天", "", "今天是" + Self.shortName(a), false) : ("\(left)", "天后", line, false)
+            // 每年生日按下一次倒数，一次性日子按实际日期，跨年也不折算。
+            return (isRecurring(a) ? vm.daysUntil(a) : vm.daysAhead(to: a.date), false)
         }
-        // 那天就算第一天，和柯那边说的「今天第 113 天」一样
-        return ("\(vm.daysTogether(since: a.date) + 1)", "天", "从 \(comps.year ?? 0) 年 \(comps.month ?? 0) 月 \(comps.day ?? 0) 日那天起", true)
+        // 和柯的计日口径一致，当天是第一天。
+        return (vm.daysTogether(since: a.date) + 1, true)
     }
 
     private var anniversarySheet: some View {
-        NavigationStack {
-            List {
-                Section {
-                    ForEach(vm.anniversaries) { a in
-                        let n = numbers(a)
-                        Button { heroRolling = true; heroID = a.id; choosingAnniversary = false } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(Self.shortName(a)).font(Ink.song(17))
-                                    Text(n.line).font(.system(size: 12)).foregroundStyle(Ink.secondary)
-                                }
-                                Spacer()
-                                Text(n.number == "今天" ? "就是今天" : (n.past ? "已过 " : "还有 ") + n.number + " 天")
-                                    .font(Ink.latin(17)).monospacedDigit()
-                                Image(systemName: a.id == heroID ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(a.id == heroID ? Ink.accent : Ink.line).font(.system(size: 20))
-                            }
-                            .frame(minHeight: 52).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                } footer: {
-                    Text("在一起、表白日往前数；生日每年往后数。").font(.system(size: 12))
-                }
-            }
-            .navigationTitle("我们的纪念日").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("关上") { choosingAnniversary = false } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("管理日期") { choosingAnniversary = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { managingDates = true } }
-                }
-            }
+        OurDaysPicker(days: ourDays, selected: hero?.id, line: line) { id in
+            heroID = id
+            choosingAnniversary = false
+        } reload: {
+            Task { await vm.loadReminders() }
         }
-        .presentationDetents([.medium])
-        .tint(Ink.accent)
-        .foregroundStyle(Ink.primary)
     }
 
     // MARK: 当天面板
@@ -1301,6 +1149,9 @@ enum Cool {
     /// 拉一遍。放在不跟着页面走的 Task 里：拉到一半切走了也会拉完，不会被取消、错写成「没接上」。
     /// onlyIfStale（回前台）：5 分钟内好好拉过就不再整页重拉，只把没告诉上柯的「走了」再送一次。
     func refresh(month: Date, onlyIfStale: Bool = false) async {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-ui-test-many-events") { return }
+        #endif
         if let loading { await loading.value; return }
         // 11-16：日程每次都拉（柯刚记的号要马上出现），很轻
         Task { await CalendarEventStore.shared.sync() }

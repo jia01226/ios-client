@@ -45,13 +45,13 @@ struct CalendarFacePicker: View {
                 Button {
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.28)) { face = f }
                 } label: {
-                    // 11-28 她给的样子：选中的那面加粗、下面一道圆头粗线
+                    // 11-28 她给的样子：选中的那面加粗、下面一点金色
                     Text(f.label)
-                        .font(.system(size: 17, weight: on ? .semibold : .regular)).tracking(1)
+                        .font(KeFont.title(16, .body)).fontWeight(on ? .semibold : .regular).tracking(1)
                         .foregroundStyle(on ? Cool.ink : Cool.secondary)
                         .padding(.bottom, 6)
                         .overlay(alignment: .bottom) {
-                            Capsule().fill(on ? Cool.pink : .clear).frame(height: 3)
+                            Circle().fill(on ? KeTag.champagne : .clear).frame(width: 4, height: 4)
                         }
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())

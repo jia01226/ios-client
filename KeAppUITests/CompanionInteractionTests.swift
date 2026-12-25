@@ -197,6 +197,37 @@ final class CompanionInteractionTests: XCTestCase {
 }
 
 final class UsMotionReviewTests: XCTestCase {
+    func testOurDaysAndCamellia() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-preview-us", "-ui-test-scroll-control", "-ui-test-companion", "-app.skin", "day", "-camellia.selected", "diary"]
+        app.launch()
+        let hero = app.buttons["us-anniversary-pick"]
+        XCTAssertTrue(hero.waitForExistence(timeout: 10))
+        let original = hero.label
+        hero.swipeLeft()
+        Thread.sleep(forTimeInterval: 1.85)  // 等最后一位停稳，再验收完整跳转。
+        XCTAssertNotEqual(hero.label, original)
+        hero.tap()
+        XCTAssertTrue(app.buttons["倒数日"].waitForExistence(timeout: 4))
+        app.buttons["倒数日"].tap()
+        capture("our-days-sheet")
+        app.buttons["our-day-mine"].tap()
+        XCTAssertTrue(hero.waitForExistence(timeout: 4))
+        XCTAssertTrue(hero.label.contains("我的生日"))
+        capture("our-days-birthday")
+        app.buttons["tab-drawer"].tap()
+        XCTAssertTrue(app.buttons["camellia-diary"].waitForExistence(timeout: 4))
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.56))
+        let end = start.withOffset(CGVector(dx: 0, dy: -136))
+        start.press(forDuration: 0.06, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+        XCTAssertTrue(app.buttons["camellia-moments"].isSelected)
+        capture("our-days-menu")
+        app.buttons["tab-us"].tap()
+        XCTAssertTrue(hero.waitForExistence(timeout: 4))
+        XCTAssertTrue(hero.label.contains("我的生日"))
+    }
+
     func testCalendarFirstThenAgendaRevealsAndSurvivesTabSwitch() {
         let app = XCUIApplication()
         app.launchArguments = ["-preview-us", "-ui-test-scroll-control", "-ui-test-companion", "-ui-test-many-events"]
@@ -214,6 +245,8 @@ final class UsMotionReviewTests: XCTestCase {
         let title = "\(Calendar.current.component(.month, from: .now)) 月概览"
         XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts[title].isHittable)
+        let visit = NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@ AND label CONTAINS %@", "就医", "二楼诊室", "1 小时前")
+        XCTAssertTrue(app.descendants(matching: .any).matching(visit).firstMatch.exists)
         capture("us-agenda-revealed")
         app.buttons["tab-ke"].tap()
         app.buttons["tab-us"].tap()

@@ -4,7 +4,11 @@ import XCTest
 @MainActor
 final class UsOrbitTests: XCTestCase {
     func testRelationshipEventsAreAccumulatingAndBirthdaysAreCountdowns() throws {
-        let viewModel = UsViewModel()
+        // 校验四个初始槽位，不能读到其他测试或本机缓存的额外日期。
+        let suite = "orbit-slots-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let viewModel = UsViewModel(defaults: defaults)
 
         XCTAssertEqual(Set(viewModel.anniversaries.map(\.id)), Set(["mine", "confession", "together", "ke"]))
         let confession = try XCTUnwrap(viewModel.anniversaries.first { $0.id == "confession" })

@@ -195,18 +195,14 @@ struct KeSpaceView: View {
     @State private var diaryFromCard = false
     /// 记的是入口的名字，不是下标
     @AppStorage("camellia.selected") private var savedSelection = CamelliaEntry.diary.rawValue
-    /// 转过的总档数（能连着转好几圈，不取模），花的角度 = 档数 × 60°
     @State private var step: Int
-    @State private var rotation: Double
-    @State private var lastAngle: Double?
-    @GestureState private var dragging = false
+    @GestureState(resetTransaction: Transaction(animation: .easeOut(duration: 0.45))) private var drag: CGFloat = 0
     @State private var entering: Task<Void, Never>?
     /// 126：底栏浮在页面上，让出它那一截
     @Environment(\.floatingDockInset) private var dockInset
 
     // 11-17 她：「加一个转盘放在塔罗下面」——七个入口，花一圈分七格
     private static let order: [CamelliaEntry] = [.diary, .dream, .moments, .memory, .meds, .tarot, .wheel]
-    private static let stepAngle = 360.0 / Double(order.count)
     private static func wrap(_ n: Int) -> Int { ((n % order.count) + order.count) % order.count }
     private var selected: CamelliaEntry { Self.order[Self.wrap(step)] }
 
@@ -220,48 +216,56 @@ struct KeSpaceView: View {
         let saved = CamelliaEntry(rawValue: UserDefaults.standard.string(forKey: "camellia.selected") ?? "") ?? .diary
         let index = Self.order.firstIndex(of: saved) ?? 0
         _step = State(initialValue: index)
-        _rotation = State(initialValue: Double(index) * Self.stepAngle)
     }
 
     var body: some View {
         GeometryReader { geo in
-            // 10-31 她：「感觉不大一样，是字体大小吗」——原型是一张 390×620 的版，这里整张按屏宽等比放大（矮屏跟着缩）
-            let w = geo.size.width, usable = geo.size.height - dockInset
-            let top: CGFloat = 40
-            let s = min(w / 390, max(0.7, (usable - top - 10) / 620))
-            // 11-17 她：「柯的那个花太大了，不够留白」——520 收到 430，圆心再往右挪一点，左边字那一栏空出来
-            let flower = 430 * s
-            // 她看了模拟器：「花要往上面挪一点」
-            let center = CGPoint(x: w + 24 * s, y: top + 300 * s)
-            ZStack(alignment: .topLeading) {
-                bloom(size: flower, center: center)
-                VStack(alignment: .leading, spacing: 0) {
-                    // 11-30 统一：英文只留 Pinyon 一种花体（规范里 Baskerville 斜体不再用）
-                    Text("A world in bloom.").font(KeFont.script(32 * s, .title))
-                        .foregroundStyle(Cool.ink).accessibilityAddTraits(.isHeader)
-                    Text("慢慢转，慢慢认识我。").font(.custom("NotoSerifSC-Light", size: 12 * s, relativeTo: .footnote))
-                        .tracking(1).foregroundStyle(Cool.secondary).padding(.top, 10 * s)
+            let w = geo.size.width
+            let h = geo.size.height - dockInset
+            let s = min(w / 390, max(0.62, h / 720))
+            let pitch = 68 * s
+            let center = h * 0.39
+            let flower = min(w * 0.96, h * 0.54)
+            let location = CGFloat(step) - drag / pitch
+            let nearest = Int(location.rounded())
+            ZStack {
+                CamelliaBloom(motion: .menu, phase: reduceMotion ? 0 : location)
+                    .frame(width: flower, height: flower)
+                    .contentShape(Circle())
+                    .onTapGesture { entering?.cancel(); turn(to: step + 1) }
+                    .position(x: w / 2, y: h - 28 * s)
+                Text("A world in bloom.").font(KeFont.script(32 * s, .title))
+                    .foregroundStyle(Cool.ink).accessibilityAddTraits(.isHeader)
+                    .position(x: w / 2, y: h * 0.08)
+                ForEach((nearest - 3)...(nearest + 3), id: \.self) { index in
+                    let delta = CGFloat(index) - location
+                    name(Self.order[Self.wrap(index)], s: s, distance: abs(delta))
+                        .position(x: w / 2, y: center + pitch * delta)
                 }
-                // 11-17 她：「这个还要往上挪，整体再往右边一点」——左边一栏 31 → 40，名字那列 137 → 104
-                .padding(.leading, 40 * s).padding(.top, top)
-                VStack(alignment: .leading, spacing: 3 * s) {
-                    ForEach(Self.order) { name($0, s: s) }
-                }
-                .padding(.leading, 40 * s).padding(.top, top + 104 * s)
-                // 「转一转 ↗」和「轻轻转动花朵」拿掉了（她：「这个下面不要了」）——点名字本来就会转过去直接进
                 below(s: s)
-                    .frame(maxWidth: w - 64 * s, alignment: .leading)
-                    .padding(.leading, 40 * s)
-                    .frame(maxHeight: .infinity, alignment: .bottomLeading)
-                    .padding(.bottom, dockInset + 18 * s)
+                    .frame(width: w - 48)
+                    .multilineTextAlignment(.center)
+                    .position(x: w / 2, y: h * 0.655)
             }
-            .coordinateSpace(name: "bloom")
+            .frame(width: w, height: geo.size.height)
+            .contentShape(Rectangle())
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 10)
+                    .updating($drag) { value, offset, _ in
+                        offset = reduceMotion ? 0 : value.translation.height
+                    }
+                    .onChanged { _ in entering?.cancel() }
+                    .onEnded { value in
+                        let dy = value.translation.height
+                        guard abs(dy) > abs(value.translation.width) else { return }
+                        let glide = max(-pitch, min(pitch, (value.predictedEndTranslation.height - dy) * 0.22))
+                        turn(to: step - Int(((dy + glide) / pitch).rounded()))
+                    }
+            )
         }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        // 11-30 她选「最统一」：不再铺纸，透出底下跟聊天同一层底色（RootTabView 的 AppAtmosphere）
         .task { await refresh() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await refresh(onlyIfStale: true) } } }
-        .onChange(of: dragging) { _, now in if !now, lastAngle != nil { settle() } }   // 手势被系统取消也算松手
         .sensoryFeedback(.selection, trigger: step)
         // 塔罗抽完交给柯、抽屉里「去找柯要」：都会回聊天，盖着的页面先收起来
         .onReceive(NotificationCenter.default.publisher(for: .tarotReadingRequest)) { _ in open = nil }
@@ -277,53 +281,9 @@ struct KeSpaceView: View {
 
     // MARK: 花
 
-    private func bloom(size: CGFloat, center: CGPoint) -> some View {
-        Image("KeHalfBloom").resizable().frame(width: size, height: size)   // 方形母版，不裁，绕几何中心转
-            .rotationEffect(.degrees(rotation), anchor: .center)
-            .contentShape(Circle())
-            .onTapGesture { if lastAngle == nil { turn(to: step + 1) } }    // 点花：往前走一档，只选不进
-            .gesture(
-                DragGesture(minimumDistance: 6, coordinateSpace: .named("bloom"))
-                    .updating($dragging) { _, state, _ in state = true }
-                    .onChanged { value in
-                        entering?.cancel()
-                        let angle = Self.angle(of: value.location, around: center)
-                        if let last = lastAngle {
-                            rotation += Self.shortest(angle - last)
-                            step = Int((rotation / Self.stepAngle).rounded())
-                        }
-                        lastAngle = angle
-                    }
-                    .onEnded { value in
-                        // 甩一下：按手指要滑到的地方多转一点，最多多转两档
-                        let flung = Self.shortest(Self.angle(of: value.predictedEndLocation, around: center)
-                                                  - Self.angle(of: value.location, around: center))
-                        step = Int(((rotation + max(-120, min(120, flung))) / Self.stepAngle).rounded())
-                        settle()
-                    }
-            )
-            .position(center)
-            .accessibilityHidden(true)   // VoiceOver 直接选左边六个入口，不用转
-    }
-
-    private static func angle(of point: CGPoint, around center: CGPoint) -> Double {
-        atan2(point.y - center.y, point.x - center.x) * 180 / .pi
-    }
-    /// 跨 ±180° 别跳一圈
-    private static func shortest(_ delta: Double) -> Double {
-        delta > 180 ? delta - 360 : (delta < -180 ? delta + 360 : delta)
-    }
-
-    /// 松手：吸到最近一档。原型那条曲线，0.65 秒慢慢收住
-    private func settle() {
-        lastAngle = nil
-        withAnimation(reduceMotion ? nil : .timingCurve(0.2, 0.75, 0.25, 1, duration: 0.65)) { rotation = Double(step) * Self.stepAngle }
-        savedSelection = selected.rawValue
-    }
-
     private func turn(to target: Int) {
-        step = target
-        settle()
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.45)) { step = target }
+        savedSelection = selected.rawValue
     }
 
     /// 点名字：花走最短的路转过去，转完直接进；已经选中的、或者减弱动态，马上进
@@ -342,34 +302,32 @@ struct KeSpaceView: View {
         }
     }
 
-    // MARK: 左边
-
-    /// 每行高度固定：换选中时整列不跳。选中的字渐变放大、往右挪一点；字按大号排、没选中时缩小，缩放不发虚
-    private func name(_ entry: CamelliaEntry, s: CGFloat) -> some View {
+    // 只有文字随距离退焦，花瓣始终清晰。
+    private func name(_ entry: CamelliaEntry, s: CGFloat, distance: CGFloat) -> some View {
         let on = entry == selected
         let fresh = store.latest[entry].map(store.isNew) ?? false
+        let focus = max(0, 1 - distance)
         return Button { tapName(entry) } label: {
-            VStack(alignment: .leading, spacing: 3 * s) {
-                HStack(spacing: 8) {
-                    // 11-17 她：「旁边的字体增大」——没选中的 16 → 19，选中的 22 → 25
-                    Text(entry.label).font(.custom("NotoSerifSC-Light", size: 25 * s, relativeTo: .title3)).tracking(3)
-                        .lineLimit(1).fixedSize()
-                        .scaleEffect(on ? 1 : 19.0 / 25, anchor: .leading)
-                        .foregroundStyle(on ? Cool.ink : Cool.secondary)
-                    if fresh { Circle().fill(Cool.mauve).frame(width: 5, height: 5).accessibilityHidden(true) }
+            Text(entry.label).font(KeFont.title(36 * s)).tracking(2)
+                .lineLimit(1).fixedSize()
+                .foregroundStyle(Cool.ink)
+                .overlay(alignment: .trailing) {
+                    Circle().fill(KeTag.champagne).frame(width: 6, height: 6)
+                        .offset(x: 18).opacity(focus)
                 }
-                Text(entry.english).font(KeFont.script(17 * s, .caption))
-                    .foregroundStyle(Cool.secondary).lineLimit(1).fixedSize().opacity(on ? 1 : 0)
-            }
-            .offset(x: on ? 7 * s : 0)
-            .overlay(alignment: .leading) {
-                Circle().fill(Cool.heart).frame(width: 4, height: 4).offset(x: -9 * s).opacity(on ? 1 : 0).accessibilityHidden(true)
-            }
-            .frame(width: 130 * s, height: 58 * s, alignment: .leading)
-            .contentShape(Rectangle())
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.35), value: on)
+                .overlay(alignment: .bottom) {
+                    Text(entry.english).font(KeFont.script(18 * s, .caption)).fixedSize()
+                        .foregroundStyle(KeTag.champagne).offset(y: 20 * s).opacity(focus)
+                }
+                .offset(y: -7 * s * focus)
+                .scaleEffect(0.56 + focus * 0.44)
+                .blur(radius: max(0, distance - 1) * 0.65)
+                .opacity(max(0, min(1 - distance * 0.31, 1.1 * (2.4 - distance))))
+                .frame(width: 200 * s, height: max(44, 66 * s))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .allowsHitTesting(distance < 2.4)
         .accessibilityLabel(entry.label + (fresh ? "，有新的" : ""))
         .accessibilityAddTraits(on ? .isSelected : [])
         .accessibilityIdentifier("camellia-\(entry.rawValue)")
@@ -380,13 +338,9 @@ struct KeSpaceView: View {
         VStack(alignment: .leading, spacing: 5 * s) {
             if let event = store.current, store.isNew(event) {
                 Button { go(event.entry, fromCard: true) } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(headline(event)).font(.custom("NotoSerifSC-Light", size: 12 * s, relativeTo: .footnote)).tracking(0.5).foregroundStyle(Cool.mauve)
-                        let text = event.excerpt.isEmpty ? event.title : event.excerpt
-                        if !text.isEmpty {
-                            Text(text).font(Cool.tiny()).foregroundStyle(Cool.secondary).lineLimit(2)
-                                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                        }
+                    HStack(spacing: 8) {
+                        Text(headline(event)).font(KeFont.title(13 * s, .footnote)).foregroundStyle(Cool.secondary)
+                        Image(systemName: "chevron.right").font(KeFont.body(10)).foregroundStyle(KeTag.champagne)
                     }
                     .frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
                 }

@@ -22,6 +22,29 @@ struct CalendarEvent: Identifiable, Codable, Hashable {
     var symptoms: [String]?
 }
 
+extension CalendarEvent {
+    var isVisit: Bool {
+        ["看医生", "就医", "复诊", "挂号", "门诊", "看病", "医院", "就诊"].contains { title.contains($0) }
+    }
+
+    static func visitLabel(shift: String?) -> String {
+        guard let shift, let first = shift.first else { return "就医" }
+        let short = first == "早" || first == "副" ? String(first) : String(shift.prefix(2))
+        return "\(short)·就医"
+    }
+
+    static func upcoming(_ events: [Self], now: Date) -> [Self] {
+        // 保留预约所在的这一分钟；只筛显示，不删除历史记录或截断跨月日程。
+        let minute = Calendar.current.dateInterval(of: .minute, for: now)?.start ?? now
+        return events.filter { $0.start >= minute }.sorted { $0.start < $1.start }
+    }
+
+    var reminderMinutes: [Int] {
+        var seen = Set<Int>()
+        return Array(alerts.filter { $0 >= 0 && seen.insert($0).inserted }.prefix(2))
+    }
+}
+
 enum CalendarAlertOption: Int, CaseIterable, Identifiable {
     case off = -1, atTime = 0, m5 = 5, m15 = 15, m30 = 30, h1 = 60, h2 = 120, d1 = 1440, d2 = 2880, w1 = 10080
     var id: Int { rawValue }
@@ -61,6 +84,14 @@ enum CalendarAlertOption: Int, CaseIterable, Identifiable {
     private var syncing: Task<Void, Never>?
     private var activeObserver: NSObjectProtocol?
 
+    private var usesFixtures: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains("-ui-test-many-events")
+        #else
+        false
+        #endif
+    }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         if let data = defaults.data(forKey: key),
@@ -70,7 +101,7 @@ enum CalendarAlertOption: Int, CaseIterable, Identifiable {
         pending = Set(defaults.stringArray(forKey: pendingKey) ?? [])
         deleted = Set(defaults.stringArray(forKey: deletedKey) ?? [])
         // 验收用：-ui-test-many-events 摆五条假日程，看提醒多了装不装得下（不存、不送服务器）
-        if ProcessInfo.processInfo.arguments.contains("-ui-test-many-events") {
+        if usesFixtures {
             let day: (Int, Int) -> Date = { d, h in Calendar.current.date(byAdding: .hour, value: h, to: Calendar.current.date(byAdding: .day, value: d, to: Calendar.current.startOfDay(for: .now))!)! }
             events = [CalendarEvent(title: "看医生", start: day(2, 9), note: "广脑 · 二楼诊室 · 序号13"),
                       CalendarEvent(title: "交房租", start: day(4, 10)),
@@ -87,6 +118,7 @@ enum CalendarAlertOption: Int, CaseIterable, Identifiable {
 
     /// 「我们」页那条线路的接口；接上以后回前台就同步一次
     func attach(_ api: APIClient) {
+        guard !usesFixtures else { return }
         self.api = api
         guard activeObserver == nil else { return }
         activeObserver = NotificationCenter.default.addObserver(
@@ -141,6 +173,7 @@ enum CalendarAlertOption: Int, CaseIterable, Identifiable {
         } else {
             events.append(event)
         }
+        guard !usesFixtures else { return }
         pending.insert(event.id)
         persist()
         Task {
@@ -151,6 +184,7 @@ enum CalendarAlertOption: Int, CaseIterable, Identifiable {
 
     func delete(_ id: String) {
         events.removeAll { $0.id == id }
+        guard !usesFixtures else { return }
         pending.remove(id)
         deleted.insert(id)
         persist()
@@ -176,15 +210,17 @@ enum CalendarAlertOption: Int, CaseIterable, Identifiable {
 
     private func schedule(_ event: CalendarEvent) async {
         cancel(event.id)
-        let alerts = Array(event.alerts.filter { $0 >= 0 }.prefix(2))
-        guard !alerts.isEmpty else { return }
+        let alerts = event.reminderMinutes
+        guard !alerts.isEmpty, event.start > .now else { return }
         let center = UNUserNotificationCenter.current()
         if await center.notificationSettings().authorizationStatus == .notDetermined {
             _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
         }
         let time = Self.timeFormatter.string(from: event.start)
         for (index, minutes) in alerts.enumerated() {
-            let fire = event.start.addingTimeInterval(TimeInterval(-minutes * 60))
+            // 等待权限或上一条请求期间，日程可能已被编辑或删除。
+            guard events.contains(event) else { return }
+            let fire = event.start.addingTimeInterval(-TimeInterval(minutes) * 60)
             guard fire > .now else { continue }
             let content = UNMutableNotificationContent()
             content.title = event.title
@@ -312,7 +348,7 @@ struct DayEventsSection: View {
     }
 
     static func alertLine(_ event: CalendarEvent) -> String {
-        let alerts = event.alerts.filter { $0 >= 0 }
+        let alerts = event.reminderMinutes
         return alerts.isEmpty ? "不提醒" : "提醒：" + alerts.map(CalendarAlertOption.label(minutes:)).joined(separator: "、")
     }
 

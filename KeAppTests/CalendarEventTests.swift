@@ -68,3 +68,38 @@ final class CalendarEventTests: XCTestCase {
         XCTAssertEqual(CalendarEventStore.withoutStamp("11-17 03:53 凌晨 3 点多醒了就睡不着"), "凌晨 3 点多醒了就睡不着")
     }
 }
+
+extension CalendarEventTests {
+    func testVisitAndShiftShareACell() {
+        XCTAssertTrue(CalendarEvent(title: "复诊抽血", start: .now).isVisit)
+        XCTAssertFalse(CalendarEvent(title: "交房租", start: .now).isVisit)
+        XCTAssertEqual(CalendarEvent.visitLabel(shift: "早班"), "早·就医")
+        XCTAssertEqual(CalendarEvent.visitLabel(shift: "副班"), "副·就医")
+        XCTAssertEqual(CalendarEvent.visitLabel(shift: "培训"), "培训·就医")
+        XCTAssertEqual(CalendarEvent.visitLabel(shift: nil), "就医")
+    }
+
+    func testVisitExpiresAfterItsMinuteWithoutLosingNextMonth() throws {
+        let now = try XCTUnwrap(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 31, hour: 23, minute: 59)))
+        let appointment = CalendarEvent(title: "看医生", start: now)
+        let next = CalendarEvent(title: "复诊", start: now.addingTimeInterval(600))
+        let past = CalendarEvent(title: "挂号", start: now.addingTimeInterval(-60))
+        let list = [next, past, appointment]
+        XCTAssertEqual(CalendarEvent.upcoming(list, now: now.addingTimeInterval(59)), [appointment, next])
+        XCTAssertEqual(CalendarEvent.upcoming(list, now: now.addingTimeInterval(60)), [next])
+        XCTAssertTrue(CalendarEvent.upcoming(list, now: now.addingTimeInterval(660)).isEmpty)
+        XCTAssertTrue(CalendarEvent.upcoming([], now: now).isEmpty)
+    }
+
+    func testVisitAlertTimesMatchWhatIsScheduled() {
+        let event = CalendarEvent(title: "看医生", start: .now, alerts: [-1, 60, 60, 0, 30])
+        XCTAssertEqual(event.reminderMinutes, [60, 0])
+        XCTAssertEqual(DayEventsSection.alertLine(event), "提醒：1 小时前、日程开始时")
+    }
+
+    func testDayModes() {
+        XCTAssertEqual(OurDay(id: "together", title: "在一起", date: .now, days: 20, countdown: false).spoken, "我们在一起已经 20 天")
+        XCTAssertEqual(OurDay(id: "mine", title: "我的生日", date: .now, days: 63, countdown: true).spoken, "离我的生日还有 63 天")
+        XCTAssertEqual(OurDay(id: "mine", title: "我的生日", date: .now, days: 0, countdown: true).spoken, "今天是我的生日")
+    }
+}

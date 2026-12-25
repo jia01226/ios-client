@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 struct RootTabView: View {
+    @Namespace private var bloomSpace
 
     @EnvironmentObject private var theme: Theme
     @Environment(\.scenePhase) private var scenePhase
@@ -49,6 +50,7 @@ struct RootTabView: View {
             // 风铃和月球动画不会在后台继续运行。
             ZStack {
                 selectedNonChatPage
+                    .environment(\.bloomSpace, bloomSpace)
                 ChatView(line: chatLine, selectedLine: $chatLine, quoteOpenRequest: $quoteOpenRequest, sendRequests: $chatSendRequests)
                     .id(chatLine)
                     .opacity(selection == .ke ? 1 : 0)
@@ -89,8 +91,10 @@ struct RootTabView: View {
                 }
             }
             .background {
-                // 11-30 她选「最统一」：柯、我们、柯的三页都透出底下同一层 AppAtmosphere（聊天那层粉），不再各铺一张纸
-                if selection != .ke && selection != .drawer && selection != .us {
+                // 两个山茶页用原稿的 #FFFEFE，不叠聊天页的环境光，也不改已保存的聊天主题。
+                if selection == .us || selection == .drawer {
+                    CamelliaPalette.blush.paper.ignoresSafeArea()
+                } else if selection != .ke {
                     theme.pageBackground.ignoresSafeArea()
                 }
             }
@@ -252,6 +256,7 @@ struct RootTabView: View {
         .background {
             KeGlass(shape: RoundedRectangle(cornerRadius: theme.metric.chromeDockRadius, style: .continuous), minPaper: 0.2, native: true)
         }
+        .shadow(color: KeColor.buttonText.opacity(selection == .us || selection == .drawer ? 0.07 : 0), radius: 12, y: 2)
         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { dockHeight = $0 }
         .padding(.horizontal, theme.metric.chromeDockInset)
         .padding(.bottom, dockBottomPadding)

@@ -820,6 +820,7 @@ enum KeTag {
     static let doctor = KeTagStyle(fill: Color(hex: 0xEDE6F5), text: Color(hex: 0x654F8E), edge: Color(hex: 0xEDE6F5))    // 就医：淡紫
     static let outing = KeTagStyle(fill: Color(hex: 0xF9E8E0), text: Color(hex: 0x95604B), edge: Color(hex: 0xF9E8E0))    // 别的（秋游、聚餐）：杏色
     static let star = Color(hex: 0xE6C35C)    // 纪念日 / 生日的小星
+    static let champagne = Color(hex: 0xA47738)
 }
 
 /// 11-30 统一的按钮：主按钮藕粉实心 + 深藕宋体字；次按钮藕粉 1pt 描边 + 藕粉字。页面里只用这两个，不再各写各的。
