@@ -299,7 +299,7 @@ struct UsPondView: View {
                     VStack(alignment: .leading, spacing: 0) { heroAndCalendar }
                         .padding(.horizontal, 28)
                         .padding(.top, 8)
-                        .frame(maxWidth: .infinity, minHeight: max(0, height - dockInset), alignment: .topLeading)
+                        .frame(maxWidth: .infinity, minHeight: height, alignment: .topLeading)
 
                     VStack(alignment: .leading, spacing: 28) {
                         TimelineView(.everyMinute) { tick in
