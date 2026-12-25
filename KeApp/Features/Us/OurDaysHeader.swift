@@ -53,8 +53,8 @@ struct OurDaysHeader: View {
         let visible = displayed ?? current
         VStack(alignment: .leading, spacing: 4) {
             Text(String(Calendar.current.component(.year, from: month)))
-                .font(KeFont.number(17, .body)).tracking(4).foregroundStyle(KeColor.inkSoft)
-            Text(name).font(KeFont.title(52, .largeTitle)).tracking(3).foregroundStyle(KeColor.ink)
+                .font(KeFont.bloomDate(17)).tracking(4).foregroundStyle(BloomInk.year)
+            Text(name).font(KeFont.title(52, .largeTitle)).tracking(3).foregroundStyle(BloomInk.title)
                 .lineLimit(1).minimumScaleFactor(0.75)
             HStack(spacing: 4) {
                 Text(visible?.prefix ?? "选择纪念日").font(KeFont.title(15, .body))
@@ -62,13 +62,13 @@ struct OurDaysHeader: View {
                     .contentTransition(.opacity).animation(reduced ? nil : .easeInOut(duration: 0.28), value: visible?.id)
                 if let day = visible, day.days > 0 {
                     DayReel(start: previous, end: day.days, direction: direction, landing: cycle, phase: cycle)
-                        .fixedSize().foregroundStyle(KeColor.buttonText)
+                        .fixedSize().foregroundStyle(BloomInk.figure)
                     Text("天").font(KeFont.title(15, .body)).fixedSize()
                 }
                 Image(systemName: "chevron.down").font(KeFont.body(10, .medium))
                     .foregroundStyle(KeTag.champagne).padding(.leading, 4)
             }
-            .foregroundStyle(KeColor.accentText).frame(minHeight: 44)
+            .foregroundStyle(BloomInk.caption).frame(minHeight: 44)
         }
         .padding(.top, 16).padding(.bottom, 12).padding(.leading, 28).padding(.trailing, 76)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -148,7 +148,7 @@ private struct DayReel: View, Animatable {
                 }.clipped()
             }
         }
-        .font(KeFont.number(23, .title2)).monospacedDigit()
+        .font(KeFont.bloomDate(25, .title2)).monospacedDigit()
     }
 }
 

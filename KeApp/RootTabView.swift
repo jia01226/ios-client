@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 struct RootTabView: View {
-    @Namespace private var bloomSpace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @EnvironmentObject private var theme: Theme
     @Environment(\.scenePhase) private var scenePhase
@@ -50,7 +50,6 @@ struct RootTabView: View {
             // 风铃和月球动画不会在后台继续运行。
             ZStack {
                 selectedNonChatPage
-                    .environment(\.bloomSpace, bloomSpace)
                 ChatView(line: chatLine, selectedLine: $chatLine, quoteOpenRequest: $quoteOpenRequest, sendRequests: $chatSendRequests)
                     .id(chatLine)
                     .opacity(selection == .ke ? 1 : 0)
@@ -156,18 +155,27 @@ struct RootTabView: View {
         }
     }
 
+    // 选页只改变透明度，花留在各自页面的位置。弹性只用于底栏的指示点。
+    private func selectTab(_ target: Tab) {
+        let fade: Animation? = reduceMotion ? nil : .timingCurve(0.32, 0, 0.25, 1, duration: 0.46)
+        withAnimation(fade) {
+            selection = target
+            dockDragX = nil
+        }
+    }
+
     @ViewBuilder
     private var selectedNonChatPage: some View {
         switch selection {
         case .us:
-            UsPondView(line: chatLine).id(chatLine)
+            UsPondView(line: chatLine).id(chatLine).transition(.opacity)
         case .ke:
             Color.clear.allowsHitTesting(false)
         case .drawer:
             KeSpaceView(line: chatLine) { quote in
                 selection = .ke
                 quoteOpenRequest = QuoteOpenRequest(messageID: quote.message_id)
-            }.id(chatLine)
+            }.id(chatLine).transition(.opacity)
         case .memory:
             MemoryTabView(line: chatLine) { quote in
                 selection = .ke
@@ -197,6 +205,7 @@ struct RootTabView: View {
     /// 手指按在底栏上左右滑，那块亮跟着手指走（稍微放大一点，像个放大镜），滑过一格轻轻震一下，松手就到那一页。点也照样能点。
     private static let dockTabs: [(Tab, String)] = [(.ke, "柯"), (.us, "我们"), (.drawer, "柯的")]
     private var simpleTabBar: some View {
+        let isBloom = selection == .us || selection == .drawer
         let tabs = Self.dockTabs
         let current = tabs.firstIndex { $0.0 == selection } ?? 0
         return GeometryReader { geo in
@@ -207,7 +216,7 @@ struct RootTabView: View {
             ZStack(alignment: .leading) {
                 // 11-30 统一：当前页不再垫一层亮，改成字下面一个藕粉小点（跟「柯的」菜单的小点呼应）；滑的时候小点跟着手指走
                 Circle()
-                    .fill(KeColor.accent)
+                    .fill(isBloom ? BloomInk.pin : KeColor.accent)
                     .frame(width: 5, height: 5)
                     .scaleEffect(dockDragX == nil ? 1 : 1.3)
                     .position(x: pillX, y: geo.size.height / 2 + 14)
@@ -218,13 +227,13 @@ struct RootTabView: View {
                         let lit = index == hover
                         Text(item.1).font(theme.font.dockLabel).tracking(theme.font.dockTracking)
                             .fontWeight(lit ? .semibold : .regular)
-                            .foregroundStyle(lit ? Ink.primary : Ink.secondary)
+                            .foregroundStyle(isBloom ? (lit ? BloomInk.title : BloomInk.inactive) : (lit ? Ink.primary : Ink.secondary))
                             .offset(y: -3)
                             .frame(width: w, height: geo.size.height)
                             .accessibilityElement()
                             .accessibilityLabel(item.1)
                             .accessibilityAddTraits(item.0 == selection ? [.isButton, .isSelected] : .isButton)
-                            .accessibilityAction { withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { selection = item.0 } }
+                            .accessibilityAction { selectTab(item.0) }
                             .accessibilityIdentifier("tab-\(item.0)")
                     }
                 }
@@ -242,10 +251,7 @@ struct RootTabView: View {
                     }
                     .onEnded { v in
                         let index = min(tabs.count - 1, max(0, Int(v.location.x / max(1, w))))
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
-                            selection = tabs[index].0
-                            dockDragX = nil
-                        }
+                        selectTab(tabs[index].0)
                     }
             )
         }

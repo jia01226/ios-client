@@ -228,6 +228,28 @@ final class UsMotionReviewTests: XCTestCase {
         XCTAssertTrue(hero.label.contains("我的生日"))
     }
 
+    func testTimelineExpandsAndOpensAppointmentWithoutChangingIt() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-preview-us", "-ui-test-scroll-control", "-ui-test-companion", "-ui-test-many-events"]
+        app.launch()
+        let scroll = app.scrollViews["us-shift-scroll"]
+        XCTAssertTrue(scroll.waitForExistence(timeout: 8))
+        scroll.swipeUp(velocity: .fast)
+        let more = app.buttons["还有 1 件"]
+        XCTAssertTrue(more.waitForExistence(timeout: 3))
+        more.tap()
+        let last = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Pro 续费")).firstMatch
+        XCTAssertTrue(last.waitForExistence(timeout: 3))
+        let appointment = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "二楼诊室")).firstMatch
+        appointment.tap()
+        let title = app.textFields["event-title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 4))
+        XCTAssertEqual(title.value as? String, "看医生")
+        app.buttons["取消"].tap()
+        XCTAssertTrue(last.waitForExistence(timeout: 3))
+    }
+
     func testCalendarFirstThenAgendaRevealsAndSurvivesTabSwitch() {
         let app = XCUIApplication()
         app.launchArguments = ["-preview-us", "-ui-test-scroll-control", "-ui-test-companion", "-ui-test-many-events"]

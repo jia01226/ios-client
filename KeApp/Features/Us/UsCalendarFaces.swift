@@ -39,7 +39,7 @@ struct CalendarFacePicker: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 20) {
             ForEach(CalendarFace.allCases) { f in
                 let on = f == face
                 Button {
@@ -48,10 +48,10 @@ struct CalendarFacePicker: View {
                     // 11-28 她给的样子：选中的那面加粗、下面一点金色
                     Text(f.label)
                         .font(KeFont.title(16, .body)).fontWeight(on ? .semibold : .regular).tracking(1)
-                        .foregroundStyle(on ? Cool.ink : Cool.secondary)
+                        .foregroundStyle(on ? BloomInk.title : BloomInk.inactive)
                         .padding(.bottom, 6)
                         .overlay(alignment: .bottom) {
-                            Circle().fill(on ? KeTag.champagne : .clear).frame(width: 4, height: 4)
+                            Circle().fill(on ? BloomInk.active : .clear).frame(width: 5, height: 5)
                         }
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
@@ -85,18 +85,18 @@ struct FaceDayCell: View {
 
     var body: some View {
         let isToday = Calendar.current.isDateInToday(date)
-        let fill = count > 0 ? (face == .poop ? CalendarFace.poopTint(feel) : face.tint) : (isToday ? Cool.today : .clear)
+        let fill = count > 0 ? (face == .poop ? CalendarFace.poopTint(feel) : face.tint) : (isToday ? BloomInk.today : .clear)
         Button(action: onTap) {
             VStack(spacing: -3) {
                 Text("\(Calendar.current.component(.day, from: date))")
-                    .font(Cool.didot(17, .body)).monospacedDigit()
-                    .foregroundStyle(isToday ? Cool.ink : Cool.number)
+                    .font(KeFont.bloomDate(19)).monospacedDigit()
+                    .foregroundStyle(BloomInk.dateColor(date))
                     .lineLimit(1).minimumScaleFactor(0.7)
                     .frame(width: 32, height: 32)
                     .background(Circle().fill(fill))
-                    .overlay(Circle().stroke(isToday && count > 0 ? Cool.number.opacity(0.45) : .clear, lineWidth: 0.8))
-                Text(label).font(Cool.tiny()).tracking(0.5).lineLimit(1).minimumScaleFactor(0.7)
-                    .foregroundStyle(Cool.secondary)
+                    .overlay(Circle().stroke(isToday && count > 0 ? BloomInk.entry.opacity(0.65) : .clear, lineWidth: 0.8))
+                Text(label).font(KeFont.title(12, .caption)).tracking(0.5).lineLimit(1).minimumScaleFactor(0.7)
+                    .foregroundStyle(BloomInk.entry)
             }
             .frame(maxWidth: .infinity, minHeight: 68, alignment: .top)
             .contentShape(Rectangle())

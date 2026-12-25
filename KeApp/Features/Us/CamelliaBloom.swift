@@ -1,22 +1,10 @@
 import SwiftUI
 
-private struct BloomSpaceKey: EnvironmentKey {
-    static let defaultValue: Namespace.ID? = nil
-}
-
-extension EnvironmentValues {
-    var bloomSpace: Namespace.ID? {
-        get { self[BloomSpaceKey.self] }
-        set { self[BloomSpaceKey.self] = newValue }
-    }
-}
-
 /// 06 的两段透明渲染序列：同一朵花，固定花心，花缘逐层外翻。只保留最近用到的解码帧。
 struct CamelliaBloom: View, Animatable {
     enum Motion { case date, menu }
     let motion: Motion
     var phase: Double
-    @Environment(\.bloomSpace) private var space
     @Environment(\.accessibilityReduceMotion) private var reduced
     var animatableData: Double {
         get { phase }
@@ -41,13 +29,8 @@ struct CamelliaBloom: View, Animatable {
     }
 
     var body: some View {
-        let image = Image(uiImage: frame).resizable().scaledToFit()
+        Image(uiImage: frame).resizable().scaledToFit()
             .rotationEffect(.degrees(motion == .menu && !reduced ? phase * 5 - 11 : -11))
             .accessibilityHidden(true)
-        if let space, !reduced {
-            image.matchedGeometryEffect(id: "camellia06", in: space)
-        } else {
-            image
-        }
     }
 }

@@ -784,7 +784,40 @@ enum KeColor {
     static let buttonText = Color(hex: 0x674452)  // 11-30 她定：藕粉主按钮上的字（白字太轻、墨色太重）；今天的圆圈数字也用它
 }
 
+/// 微绽日历 01 原稿；不从聊天皮肤取色，也不按排班类型分配不同色相。
+enum BloomInk {
+    static let title = Color(hex: 0x452635)
+    static let inactive = Color(hex: 0x957C89)
+    static let year = Color(hex: 0x896C72)
+    static let caption = Color(hex: 0x805964)
+    static let figure = Color(hex: 0x603646)
+    static let turn = Color(hex: 0x986D79)
+    static let monthControl = Color(hex: 0x896570)
+    static let week = Color(hex: 0x927883)
+    static let date = Color(hex: 0x432C37)
+    static let past = Color(hex: 0x886F7C)
+    static let entry = Color(hex: 0xA06C7C)
+    static let range = Color(hex: 0xFAEDF0)
+    static let today = Color(hex: 0xF0D3DB)
+    static let selected = Color(hex: 0x662F43)
+    static let pin = Color(hex: 0xCA9F68)
+    static let active = Color(hex: 0xC79855)
+    static let timeline = Color(hex: 0xDFC7A9)
+    static let time = Color(hex: 0xA47940)
+    static let reminder = Color(hex: 0x947882)
+    static let separator = Color(hex: 0xECDFE1)
+
+    static func dateColor(_ day: Date) -> Color {
+        if Calendar.current.isDateInToday(day) { return selected }
+        return day < .now ? past : date
+    }
+}
+
 enum KeFont {
+    static func bloomDate(_ size: CGFloat, _ style: Font.TextStyle = .body) -> Font {
+        .custom("Baskerville", size: size, relativeTo: style)
+    }
+
     /// 大数字、数字标题：Source Serif 4（取不到退回系统衬线）
     static func number(_ size: CGFloat, _ style: Font.TextStyle = .largeTitle) -> Font {
         UIFont(name: "SourceSerif4Roman-Regular", size: size) != nil
