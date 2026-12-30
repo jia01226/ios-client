@@ -1,4 +1,4 @@
-// Same wave phases and petal pivots as 月汐 / 微澜. Compile once, independent of the desktop Metal tools.
+// Same wave phases and petal pivots as 玫瑰水光 / 白山茶. Compile once, independent of the desktop Metal tools.
 enum LunarShader {
     static let source = #"""
 #include <metal_stdlib>
@@ -8,7 +8,7 @@ vertex Vertex tideVertex(uint i [[vertex_id]]) {
   float2 uv=float2(i==1 ? 2. : 0.,i==2 ? 2. : 0.);
   return {float4(uv.x*2.-1.,1.-uv.y*2.,0.,1.),uv};
 }
-constant float3 sun=float3(1.24,.62,1.);
+constant float3 sun=float3(1.78,.91,1.27);
 constant float2 tideSize = float2(426.,181.);
 constant float2 anchor = float2(155.4,99.);
 constant float TAU=6.28318530718;
@@ -90,11 +90,12 @@ float3 drift(float2 center,float2 amplitude,float tilt,float t) {
 fragment float4 tideSurface(Vertex v [[stage_in]],texture2d<float> art [[texture(0)]],
                             constant float& seconds [[buffer(0)]]) {
   constexpr sampler linearSampler(coord::normalized,address::clamp_to_edge,filter::linear);
-  float4 wave=float4(seconds,seconds*TAU/3.6,1.,1.);
+  float t=seconds*.79;
+  float4 wave=float4(t,seconds*TAU/2.8,1.21,1.11);
   float2 uv=v.uv;
-  float3 blossomPose=drift(anchor,float2(2.,1.8),1.8,seconds);
-  float3 petalA=drift(float2(62.,105.),float2(2.24,1.476),2.592,seconds);
-  float3 petalB=drift(float2(293.,128.),float2(2.62,1.854),2.43,seconds);
+  float3 blossomPose=drift(anchor,float2(5.,3.),3.,t);
+  float3 petalA=drift(float2(62.,105.),float2(5.6,2.46),4.32,t);
+  float3 petalB=drift(float2(293.,128.),float2(6.55,3.09),4.05,t);
   float2 p=uv*tideSize;
   float3 light;
   float2 dw=displace(p,light,wave);

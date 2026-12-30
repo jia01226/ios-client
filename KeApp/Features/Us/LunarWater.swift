@@ -18,47 +18,58 @@ struct LunarArtwork: View {
         else { return UIImage() }
         return UIImage(cgImage: piece)
     }
-    private static let moon = region(CGRect(x: 173.4, y: 72.5, width: 208.2, height: 202))
     private static let sea = region(CGRect(x: 0, y: 245, width: 426, height: 181))
+
+    private var water: some View {
+        ZStack(alignment: .topLeading) {
+            Image(uiImage: Self.sea).resizable().interpolation(.high)
+            if rendererReady && !reduced {
+                LunarSurface(active: visible && scene == .active)
+            }
+        }
+        .frame(width: width, height: 181*s)
+        .mask(LinearGradient(stops: [.init(color: .clear, location: 0),
+                                     .init(color: .black, location: 0.10),
+                                     .init(color: .black, location: 0.87),
+                                     .init(color: .clear, location: 1)],
+                             startPoint: .leading, endPoint: .trailing))
+        // 和网页的 426pt 水面使用同一个花心、镜像和偏移，花与水中倒影一起走。
+        .scaleEffect(x: -0.99, y: 0.99, anchor: UnitPoint(x: 155.4/426, y: 99/181))
+        .offset(x: 141*s)
+        .background(LinearGradient(colors: [Color(hex: 0xF8E7E9), Color(hex: 0xF3D8D9), RoseInk.paper],
+                                   startPoint: .top, endPoint: .bottom))
+        .clipped()
+        .saturation(0.94).contrast(0.99)
+        .mask(LinearGradient(stops: [.init(color: .clear, location: 0),
+                                     .init(color: .black, location: 0.38),
+                                     .init(color: .black, location: 0.74),
+                                     .init(color: .clear, location: 1)],
+                             startPoint: .top, endPoint: .bottom))
+    }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            LinearGradient(colors: [Color(hex: 0xFCF9F9), Color(hex: 0xF3EDF1), Color(hex: 0xFFF8F5)],
+            LinearGradient(colors: [RoseInk.cream.opacity(0.74), Color(hex: 0xFFF9F9), RoseInk.paper],
                            startPoint: .topLeading, endPoint: .bottomTrailing)
-                .frame(width: width, height: 254*s)
-            Image(uiImage: Self.moon).resizable().interpolation(.high)
-                .frame(width: 458*s, height: 458*s)
-                .rotationEffect(.degrees(180))
-                .clipShape(Circle())
-                .overlay(Circle().strokeBorder(.white.opacity(0.65), lineWidth: 1.6*s))
-                .opacity(0.9)
-                .shadow(color: Color(hex: 0xFFFAF1).opacity(0.8), radius: 25*s)
-                .offset(x: 214.5*s, y: -217.5*s)
-            ZStack(alignment: .topLeading) {
-                Image(uiImage: Self.sea).resizable().frame(width: width, height: 181*s)
-                if rendererReady {
-                    LunarSurface(active: visible && scene == .active && !reduced)
-                        .frame(width: width, height: 181*s)
-                }
+            water.offset(y: 140*s)
+            // 只让玫瑰色落在远水上，花的白边和金蕊保持原色。
+            ZStack {
+                RoseInk.rose.opacity(0.14).blendMode(.color)
+                EllipticalGradient(colors: [RoseInk.today.opacity(0.55), .clear],
+                                   center: UnitPoint(x: 0.54, y: 0.4), startRadiusFraction: 0, endRadiusFraction: 0.61)
+                EllipticalGradient(colors: [RoseInk.rose.opacity(0.30), .clear],
+                                   center: UnitPoint(x: 0.89, y: 0.45), startRadiusFraction: 0, endRadiusFraction: 0.46)
             }
-            .frame(width: width, height: 181*s, alignment: .topLeading)
-            .clipped()
-            .scaleEffect(0.99, anchor: UnitPoint(x: 0.36, y: 0))
-            .mask(LinearGradient(stops: [.init(color: .clear, location: 0),
-                                        .init(color: .black, location: 0.02),
-                                        .init(color: .black, location: 0.80),
-                                        .init(color: .clear, location: 1)],
-                                 startPoint: .top, endPoint: .bottom))
-            .background(LinearGradient(colors: [Color(hex: 0xF5E8E8),Color(hex: 0xECD9D6),Color(hex: 0xF8EDED)],
-                                       startPoint: .top, endPoint: .bottom))
-            .offset(y: 253*s)
+            .mask(EllipticalGradient(colors: [.clear, .black],
+                                     center: UnitPoint(x: 296/426, y: 220/321),
+                                     startRadiusFraction: 0.06, endRadiusFraction: 0.2))
+            EllipticalGradient(colors: [Color(hex: 0xFFF9F8), Color(hex: 0xFFF9F8).opacity(0.82), .clear],
+                               center: UnitPoint(x: 0.08, y: 0.51), startRadiusFraction: 0, endRadiusFraction: 0.46)
         }
-        .frame(width: width, height: 434*s, alignment: .topLeading)
+        .frame(width: width, height: 321*s, alignment: .topLeading)
         .clipped()
-        .saturation(0.82).contrast(0.99)
-        .overlay { Rectangle().fill(KeColor.accent).opacity(0.33).blendMode(.color) }
         .compositingGroup()
-        .mask(LinearGradient(stops: [.init(color: .black, location: 0.78), .init(color: .clear, location: 1)],
+        .mask(LinearGradient(stops: [.init(color: .black, location: 0.80), .init(color: .clear, location: 1)],
                              startPoint: .top, endPoint: .bottom))
         .allowsHitTesting(false).accessibilityHidden(true)
         .task(id: reduced) {

@@ -48,10 +48,10 @@ struct CalendarFacePicker: View {
                     // 11-28 她给的样子：选中的那面加粗、下面一点金色
                     Text(f.label)
                         .font(KeFont.title(16, .body)).fontWeight(on ? .semibold : .regular).tracking(1)
-                        .foregroundStyle(on ? BloomInk.title : BloomInk.inactive)
+                        .foregroundStyle(on ? RoseInk.title : RoseInk.inactive)
                         .padding(.bottom, 6)
                         .overlay(alignment: .bottom) {
-                            Circle().fill(on ? BloomInk.active : .clear).frame(width: 5, height: 5)
+                            Circle().fill(on ? RoseInk.active : .clear).frame(width: 5, height: 5)
                         }
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
@@ -85,18 +85,18 @@ struct FaceDayCell: View {
 
     var body: some View {
         let isToday = Calendar.current.isDateInToday(date)
-        let fill = count > 0 ? (face == .poop ? CalendarFace.poopTint(feel) : face.tint) : (isToday ? BloomInk.today : .clear)
+        let fill = count > 0 ? (face == .poop ? CalendarFace.poopTint(feel) : face.tint) : (isToday ? RoseInk.today : .clear)
         Button(action: onTap) {
             VStack(spacing: -3) {
                 Text("\(Calendar.current.component(.day, from: date))")
                     .font(KeFont.bloomDate(19)).monospacedDigit()
-                    .foregroundStyle(BloomInk.dateColor(date))
+                    .foregroundStyle(RoseInk.dateColor(date))
                     .lineLimit(1).minimumScaleFactor(0.7)
                     .frame(width: 32, height: 32)
                     .background(Circle().fill(fill))
-                    .overlay(Circle().stroke(isToday && count > 0 ? BloomInk.entry.opacity(0.65) : .clear, lineWidth: 0.8))
+                    .overlay(Circle().stroke(isToday && count > 0 ? RoseInk.entry.opacity(0.65) : .clear, lineWidth: 0.8))
                 Text(label).font(KeFont.title(12, .caption)).tracking(0.5).lineLimit(1).minimumScaleFactor(0.7)
-                    .foregroundStyle(BloomInk.entry)
+                    .foregroundStyle(RoseInk.entry)
             }
             .frame(maxWidth: .infinity, minHeight: 68, alignment: .top)
             .contentShape(Rectangle())

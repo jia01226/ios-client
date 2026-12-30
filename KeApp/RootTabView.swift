@@ -205,7 +205,9 @@ struct RootTabView: View {
     /// 手指按在底栏上左右滑，那块亮跟着手指走（稍微放大一点，像个放大镜），滑过一格轻轻震一下，松手就到那一页。点也照样能点。
     private static let dockTabs: [(Tab, String)] = [(.ke, "柯"), (.us, "我们"), (.drawer, "柯的")]
     private var simpleTabBar: some View {
-        let isBloom = selection == .us || selection == .drawer
+        let tabTitle = selection == .us ? RoseInk.title : selection == .drawer ? BloomInk.title : Ink.primary
+        let tabInactive = selection == .us ? RoseInk.caption : selection == .drawer ? BloomInk.inactive : Ink.secondary
+        let tabPin = selection == .us ? RoseInk.pin : selection == .drawer ? BloomInk.pin : KeColor.accent
         let tabs = Self.dockTabs
         let current = tabs.firstIndex { $0.0 == selection } ?? 0
         return GeometryReader { geo in
@@ -216,7 +218,7 @@ struct RootTabView: View {
             ZStack(alignment: .leading) {
                 // 11-30 统一：当前页不再垫一层亮，改成字下面一个藕粉小点（跟「柯的」菜单的小点呼应）；滑的时候小点跟着手指走
                 Circle()
-                    .fill(isBloom ? BloomInk.pin : KeColor.accent)
+                    .fill(tabPin)
                     .frame(width: 5, height: 5)
                     .scaleEffect(dockDragX == nil ? 1 : 1.3)
                     .position(x: pillX, y: geo.size.height / 2 + 14)
@@ -227,7 +229,7 @@ struct RootTabView: View {
                         let lit = index == hover
                         Text(item.1).font(theme.font.dockLabel).tracking(theme.font.dockTracking)
                             .fontWeight(lit ? .semibold : .regular)
-                            .foregroundStyle(isBloom ? (lit ? BloomInk.title : BloomInk.inactive) : (lit ? Ink.primary : Ink.secondary))
+                            .foregroundStyle(lit ? tabTitle : tabInactive)
                             .offset(y: -3)
                             .frame(width: w, height: geo.size.height)
                             .accessibilityElement()

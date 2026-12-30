@@ -38,10 +38,10 @@ struct LunarJournal: View {
             HStack(alignment: .top, spacing: 0) {
                 Button(action: edit) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(stamp).font(KeFont.title(25, .title2)).tracking(1.2).foregroundStyle(BloomInk.title)
+                        Text(stamp).font(KeFont.title(25, .title2)).tracking(1.2).foregroundStyle(RoseInk.title)
                             .lineLimit(1).minimumScaleFactor(0.65)
                         Text(weekdays + (filter == .all ? "" : " · " + filter.rawValue))
-                            .font(KeFont.title(14, .body)).tracking(1.5).foregroundStyle(BloomInk.caption)
+                            .font(KeFont.title(14, .body)).tracking(1.5).foregroundStyle(RoseInk.caption)
                     }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }.accessibilityIdentifier("lunar-day-edit").accessibilityHint("打开当天的日程和排班")
                 Button(action: edit) { Image(systemName: "plus").frame(width: 40, height: 44) }
@@ -55,7 +55,7 @@ struct LunarJournal: View {
                         .frame(width: 38, height: 44)
                 }.accessibilityLabel("筛选日程")
             }
-            .buttonStyle(.plain).foregroundStyle(BloomInk.caption)
+            .buttonStyle(.plain).foregroundStyle(RoseInk.caption)
             .padding(.bottom, 19)
             if let shift, hasShift {
                 Button(action: edit) {
@@ -76,7 +76,7 @@ struct LunarJournal: View {
                         if let data = try? JSONEncoder().encode(next) { saved = data }
                     } label: {
                         Image(systemName: marked.contains(event.id) ? "bookmark.fill" : "bookmark")
-                            .foregroundStyle(marked.contains(event.id) ? BloomInk.active : BloomInk.caption)
+                            .foregroundStyle(marked.contains(event.id) ? RoseInk.active : RoseInk.caption)
                             .frame(width: 39, height: 44)
                     }.accessibilityLabel(marked.contains(event.id) ? "取消收藏" : "收藏")
                 }
@@ -84,7 +84,7 @@ struct LunarJournal: View {
             if !hasShift && visible.isEmpty {
                 Button(action: edit) {
                     Text(filter == .all ? "这一天没有安排" : "没有符合筛选的日程")
-                        .font(KeFont.title(15, .body)).foregroundStyle(BloomInk.inactive)
+                        .font(KeFont.title(15, .body)).foregroundStyle(RoseInk.inactive)
                         .frame(minHeight: 44)
                 }.buttonStyle(.plain)
             }
@@ -95,17 +95,17 @@ struct LunarJournal: View {
 
     private func row(meta: String, title: String) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(meta).font(KeFont.title(13, .caption)).foregroundStyle(BloomInk.caption)
-            Text(title).font(KeFont.title(17, .body)).foregroundStyle(BloomInk.title)
+            Text(meta).font(KeFont.title(13, .caption)).foregroundStyle(RoseInk.caption)
+            Text(title).font(KeFont.title(17, .body)).foregroundStyle(RoseInk.title)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .multilineTextAlignment(.leading)
         .padding(.leading, 32).padding(.bottom, 16)
         .frame(maxWidth: .infinity, minHeight: 73, alignment: .topLeading)
         .background(alignment: .topLeading) {
-            Rectangle().fill(BloomInk.timeline).frame(width: 0.6)
+            Rectangle().fill(RoseInk.timeline).frame(width: 0.6)
                 .overlay(alignment: .top) {
-                    Circle().fill(RadialGradient(colors: [.white, BloomInk.pin, KeTag.champagne],
+                    Circle().fill(RadialGradient(colors: [.white, RoseInk.pin, KeTag.champagne],
                         center: .topLeading, startRadius: 0, endRadius: 9)).frame(width: 8, height: 8).offset(y: 6)
                 }.padding(.leading, 8)
         }.contentShape(Rectangle())
@@ -127,8 +127,8 @@ struct LunarSearch: View {
                 Button { choose(event.start) } label: {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(event.start, format: .dateTime.year().month().day().hour().minute())
-                            .font(KeFont.bloomDate(15)).foregroundStyle(BloomInk.caption)
-                        Text(UsPondView.upcomingLine(event)).font(KeFont.title(17, .body)).foregroundStyle(BloomInk.title)
+                            .font(KeFont.bloomDate(15)).foregroundStyle(RoseInk.caption)
+                        Text(UsPondView.upcomingLine(event)).font(KeFont.title(17, .body)).foregroundStyle(RoseInk.title)
                     }
                 }
             }
@@ -137,6 +137,6 @@ struct LunarSearch: View {
             .navigationTitle("查找日程").navigationBarTitleDisplayMode(.inline)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "日程、就医或备注")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
-        }.tint(BloomInk.caption)
+        }.tint(RoseInk.caption)
     }
 }

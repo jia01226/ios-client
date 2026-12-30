@@ -22,3 +22,30 @@ final class LunarCalendarTests: XCTestCase {
         XCTAssertGreaterThan(pipeline.texture.width, 1000)
     }
 }
+
+extension LunarCalendarTests {
+    func testRoseRevealFollowsScrollBothWays() {
+        func sample(_ depth: CGFloat) -> RoseRevealSample {
+            RoseRevealSample.sample(visibleDepth: depth, endDepth: 420)
+        }
+        XCTAssertEqual(sample(-1), .clear)
+        XCTAssertEqual(sample(5), .clear)
+        XCTAssertEqual(sample(85).opacity, 0.5, accuracy: 0.001)
+        XCTAssertEqual(sample(85).settled, 1)
+        XCTAssertEqual(sample(165), .visible)
+        XCTAssertEqual(sample(85).opacity, 0.5, accuracy: 0.001)
+        XCTAssertEqual(sample(0), .clear)
+    }
+
+    func testOverviewStaggersAndFullyRevealsAtBottom() {
+        let depths: [CGFloat] = [108, 136, 165]
+        for bottom in depths {
+            let part = (0...2).map { RoseRevealSample.sample(visibleDepth: 57, endDepth: bottom, column: $0).opacity }
+            XCTAssertGreaterThan(part[0], part[1])
+            XCTAssertGreaterThan(part[1], part[2])
+            for i in 0...2 {
+                XCTAssertEqual(RoseRevealSample.sample(visibleDepth: bottom, endDepth: bottom, column: i), .visible)
+            }
+        }
+    }
+}

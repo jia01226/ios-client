@@ -39,23 +39,23 @@ struct OurDaysHeader: View {
         // 目标和相位同一拍切换，不能先画出最终数字、下一帧又退回起点。
         let visible = displayed ?? current
         let digits = String(visible?.days ?? 0).count
-        let figureSize = min(86, 306 / CGFloat(max(1, digits)))
+        let figureSize = min(digits > 2 ? 70 : 88, 288 / CGFloat(max(1, digits)))
         VStack(alignment: .leading, spacing: 4) {
             Text(visible.map { $0.days == 0 ? $0.title : $0.prefix } ?? "选择纪念日")
-                .font(KeFont.title(16, .body)).tracking(1.1).foregroundStyle(BloomInk.caption)
+                .font(KeFont.title(16, .body)).tracking(1.1).foregroundStyle(RoseInk.caption)
                 .lineLimit(1).minimumScaleFactor(0.67).truncationMode(.middle)
                 .contentTransition(.opacity).animation(reduced ? nil : .easeInOut(duration: 0.28), value: visible?.id)
             if let day = visible, day.days > 0 {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     DayReel(start: previous, end: day.days, direction: direction, landing: cycle, phase: cycle)
                         .font(.custom("Baskerville", fixedSize: figureSize)).monospacedDigit()
-                        .foregroundStyle(BloomInk.title)
-                    Text("天").font(KeFont.title(20, .body)).foregroundStyle(BloomInk.title).fixedSize()
+                        .foregroundStyle(RoseInk.title)
+                    Text("天").font(KeFont.title(20, .body)).foregroundStyle(RoseInk.title).fixedSize()
                 }
                 .frame(height: 91, alignment: .leading)
             } else {
                 Text(visible == nil ? "日期" : "今天")
-                    .font(KeFont.title(40, .largeTitle)).foregroundStyle(BloomInk.title)
+                    .font(KeFont.title(40, .largeTitle)).foregroundStyle(RoseInk.title)
                     .frame(height: 91)
             }
             if days.count > 1 {
@@ -64,7 +64,7 @@ struct OurDaysHeader: View {
                     let count = min(days.count, 5)
                     let start = min(max(0, index - 2), days.count - count)
                     ForEach(0..<count, id: \.self) { i in
-                        Circle().fill(index == i + start ? BloomInk.active : KeColor.accent.opacity(0.42))
+                        Circle().fill(index == i + start ? RoseInk.active : RoseInk.rose.opacity(0.34))
                             .frame(width: 5, height: 5)
                     }
                 }
