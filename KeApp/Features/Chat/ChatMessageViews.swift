@@ -535,7 +535,7 @@ struct MessageRow: View {
                     DiaryUnlockCard(title: diary.name) { onAttachmentTap(diary) }
                         .accessibilityIdentifier("diary-unlock-\(diary.diaryID ?? 0)")
                 } else if showsFirstBubble, let night = message.nightCard {
-                    // 128：「夜里日记 · 刚才那一回」：一张卡，就地点评；点卡翻开日记 › 夜里的那一篇
+                    // 128：「夜里日记 · 刚才那一回」：只显示摘要；点整张卡翻开日记 › 夜里的那一篇
                     NightDiaryCard(message: message, attachment: night) { onAttachmentTap(night) }
                 } else if hasBubbleContent {
                     bubbleStack

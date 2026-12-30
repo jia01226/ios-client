@@ -1,6 +1,113 @@
 import XCTest
 
 final class CompanionInteractionTests: XCTestCase {
+    func testFontSliderDragStaysInDrawer() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-test-night-card", "-ui-test-companion", "-ui-test-pro4",
+                               "-app.skin", "day"]
+        app.launch()
+        let drawer = app.buttons["ke-drawer-open"]
+        XCTAssertTrue(drawer.waitForExistence(timeout: 10))
+        drawer.tap()
+        let row = app.buttons["settings-row-text"]
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        row.tap()
+        let slider = app.sliders["字体大小"]
+        XCTAssertTrue(slider.waitForExistence(timeout: 5))
+        let initial = slider.frame
+        let size = CGFloat(try XCTUnwrap(Int(slider.value as? String ?? "")))
+        capture("font-before")
+        func drag(_ start: CGFloat, _ end: CGFloat, to target: String) {
+            let from = slider.coordinate(withNormalizedOffset: CGVector(dx: start, dy: 0.5))
+            let to = slider.coordinate(withNormalizedOffset: CGVector(dx: end, dy: 0.5))
+            from.press(forDuration: 0.08, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.12)
+            capture("font-\(target)")
+            XCTAssertTrue(slider.exists, "拖动字号不应收起设置")
+            XCTAssertEqual(slider.frame.minX, initial.minX, accuracy: 1)
+            XCTAssertEqual(slider.frame.midY, initial.midY, accuracy: 1)
+            XCTAssertEqual(slider.value as? String, target)
+        }
+        if size > 13 { drag(0.08 + (size - 13) / 9 * 0.84, 0, to: "13") }
+        drag(0.08, 1, to: "22")
+        drag(0.92, 0, to: "13")
+        drag(0.08, 1, to: "22")
+        // 直接点轨道中间的 17 档，再进设置检查确实写回，而不是只改变了预览。
+        slider.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5)).tap()
+        XCTAssertEqual(slider.value as? String, "17")
+        app.buttons["回到设置"].tap()
+        row.tap()
+        XCTAssertTrue(slider.waitForExistence(timeout: 5))
+        XCTAssertEqual(slider.value as? String, "17")
+        // 收起后抽屉子视图仍保留在屏幕外。检查遮罩和聊天页的实际操作入口。
+        let mask = app.buttons["收起设置，回到聊天"]
+        XCTAssertTrue(mask.exists)
+        let window = app.windows.firstMatch
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.34, dy: 0.24))
+            .press(forDuration: 0.08, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.24)))
+        capture("font-after-swipe")
+        XCTAssertTrue(mask.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(drawer.isHittable)
+    }
+
+    func testIndependentClaude4QuotaAndSelection() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-test-night-card","-ui-test-companion","-ui-test-pro4","-app.skin","day"]
+        app.launch()
+        let drawer = app.buttons["ke-drawer-open"]
+        XCTAssertTrue(drawer.waitForExistence(timeout: 10))
+        drawer.tap()
+        let quota = app.buttons["settings-row-quota"]
+        XCTAssertTrue(quota.waitForExistence(timeout: 8))
+        let loaded = NSPredicate(format: "label CONTAINS 'Claude 4号' AND label CONTAINS '81%' AND label CONTAINS '92%'")
+        let ready = XCTNSPredicateExpectation(predicate: loaded, object: quota)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 6), .completed)
+        app.buttons["settings-row-model"].tap()
+        let four = app.buttons["drawer-account-claude_4"]
+        let one = app.buttons["drawer-account-claude_1"]
+        XCTAssertTrue(four.waitForExistence(timeout: 6))
+        XCTAssertTrue(one.exists)
+        XCTAssertTrue(four.label.contains("81%") && four.label.contains("92%"))
+        XCTAssertTrue(one.label.contains("39%"))
+        XCTAssertFalse(app.buttons["drawer-model-claude-subscription-opus-5"].exists)
+        let current = app.buttons["drawer-model-claude-subscription-pro4-opus-4-6"]
+        XCTAssertTrue(current.waitForExistence(timeout: 3))
+        XCTAssertTrue(current.isSelected)
+        let other = app.buttons["drawer-model-claude-subscription-pro4-opus-5"]
+        other.tap()
+        XCTAssertTrue(other.isSelected)
+        four.tap()
+        one.tap()
+        XCTAssertTrue(app.buttons["drawer-model-claude-subscription-opus-5"].waitForExistence(timeout: 4))
+        XCTAssertFalse(other.exists)
+    }
+
+    func testNightCardOpensReviewOutsideTimeline() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-test-night-card", "-ui-test-companion", "-app.skin", "day"]
+        app.launch()
+        let card = app.buttons["night-card-41"]
+        XCTAssertTrue(card.waitForExistence(timeout: 12))
+        XCTAssertTrue(card.isHittable)
+        let next = app.staticTexts["晚安，明天见。"].firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 3))
+        XCTAssertLessThanOrEqual(card.frame.maxY, next.frame.minY)
+        let prefs = app.buttons["night-prefs-41"]
+        XCTAssertFalse(prefs.exists)
+        card.coordinate(withNormalizedOffset: CGVector(dx: 0.32, dy: 0.7)).tap()
+        XCTAssertTrue(prefs.waitForExistence(timeout: 8))
+        XCTAssertTrue(prefs.isHittable)
+        prefs.tap()
+        let pace = app.buttons["节奏：刚好"].firstMatch
+        XCTAssertTrue(pace.waitForExistence(timeout: 5))
+        XCTAssertTrue(pace.isHittable)
+        pace.tap()
+        app.buttons["diary-close"].tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 4))
+        XCTAssertFalse(prefs.exists)
+        XCTAssertLessThanOrEqual(card.frame.maxY, next.frame.minY)
+    }
+
     func testCoReadingSearchAndJoin() {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-test-companion", "-ui-test-coreading", "-app.skin", "day"]
@@ -197,6 +304,68 @@ final class CompanionInteractionTests: XCTestCase {
 }
 
 final class UsMotionReviewTests: XCTestCase {
+    func testLunarDragOpenClose() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-preview-us", "-ui-test-companion", "-ui-test-many-events", "-ui-test-scroll-control", "-us.hero.anniversary", "mine"]
+        app.launch()
+        let scroll = app.scrollViews["us-shift-scroll"]
+        XCTAssertTrue(scroll.waitForExistence(timeout: 10))
+        let dates = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'calendar-day-'"))
+        XCTAssertEqual(dates.count, 7)
+        let initialTop = app.buttons["lunar-calendar"].frame.midY
+        let from = app.coordinate(withNormalizedOffset: .init(dx: 0.53, dy: 0.49))
+        from.press(forDuration: 0.08, thenDragTo: from.withOffset(.init(dx: 1, dy: 156)), withVelocity: .slow, thenHoldForDuration: 0.14)
+        Thread.sleep(forTimeInterval: 0.85)
+        XCTAssertGreaterThan(dates.count, 27)
+        capture("luna-pulled")
+        let end = app.coordinate(withNormalizedOffset: .init(dx: 0.52, dy: 0.73))
+        end.press(forDuration: 0.08, thenDragTo: end.withOffset(.init(dx: 1, dy: -157)), withVelocity: .slow, thenHoldForDuration: 0.16)
+        Thread.sleep(forTimeInterval: 0.9)
+        XCTAssertEqual(dates.count, 7)
+        XCTAssertTrue(app.buttons["us-anniversary-pick"].isHittable)
+        capture("luna-folded")
+        XCTAssertEqual(app.buttons["lunar-calendar"].frame.midY, initialTop, accuracy: 2)
+    }
+
+    func testLunarWeekMonthAndSearch() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-preview-us", "-ui-test-companion", "-ui-test-many-events", "-ui-test-scroll-control", "-us.hero.anniversary", "mine"]
+        app.launch()
+        let toggle = app.buttons["lunar-calendar"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+        let days = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'calendar-day-'"))
+        XCTAssertEqual(days.count, 7)
+        let origin = days.element(boundBy: 3)
+        let first = origin.identifier
+        let a = origin.coordinate(withNormalizedOffset: .init(dx: 0.7, dy: 0.35))
+        a.press(forDuration: 0.06, thenDragTo: a.withOffset(.init(dx: -112, dy: 1)))
+        Thread.sleep(forTimeInterval: 0.55)
+        XCTAssertNotEqual(first, days.element(boundBy: 3).identifier)
+        toggle.tap()
+        XCTAssertTrue(app.buttons["calendar-face-shift"].waitForExistence(timeout: 3))
+        XCTAssertGreaterThan(days.count, 27)
+        Thread.sleep(forTimeInterval: 0.6)
+        capture("luna-month")
+        days.element(boundBy: 6).tap()
+        XCTAssertTrue(app.buttons["lunar-day-edit"].waitForExistence(timeout: 3))
+        XCTAssertEqual(days.count, 7)
+        app.buttons["lunar-search"].tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 4))
+        field.tap()
+        field.typeText("Pro")
+        let hit = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Pro 续费'")).firstMatch
+        XCTAssertTrue(hit.waitForExistence(timeout: 4))
+        hit.tap()
+        XCTAssertTrue(app.buttons["lunar-day-edit"].waitForExistence(timeout: 4))
+        XCTAssertTrue(hit.waitForExistence(timeout: 3))
+        capture("luna-event")
+        app.buttons["lunar-day-edit"].tap()
+        XCTAssertTrue(app.buttons["关上"].waitForExistence(timeout: 3) || app.buttons["关闭"].exists)
+    }
+
     func testOurDaysAndCamellia() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -276,6 +445,8 @@ final class UsMotionReviewTests: XCTestCase {
         scroll.swipeUp(velocity: .fast)
         XCTAssertTrue(app.staticTexts[title].isHittable)
         scroll.swipeDown(velocity: .fast)
+        if !app.buttons["calendar-face-shift"].exists { app.buttons["lunar-calendar"].tap() }
+        XCTAssertTrue(app.buttons["calendar-face-shift"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["calendar-face-shift"].isHittable)
         capture("us-calendar-return")
     }

@@ -232,7 +232,9 @@ struct UsageDashboardView: View {
     }
 
     private func quotaStatus(_ quota: ChatModelQuotaGroup) -> String {
-        quota.stale ? "上次数据" : (quota.available ? "可用" : "暂不可用")
+        if quota.status == "auth_required" { return "需要重新登录" }
+        if quota.status == "unknown" { return "暂时没读到" }
+        return quota.stale ? "上次数据" : (quota.available ? "可用" : "暂不可用")
     }
     private func remainingText(_ value: Double?) -> String {
         guard let value else { return "暂时没读到" }

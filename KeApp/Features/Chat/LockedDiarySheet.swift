@@ -116,7 +116,8 @@ struct LockedDiarySheet: View {
 
     /// 和日记页一样：先摆上次看过的，后台再拉一遍
     private func load() async {
-        if !KeDiaryListView.cache.isEmpty { entries = KeDiaryListView.cache; loading = false }
+        let recent = KeDiaryListView.recent(line)
+        if !recent.isEmpty { entries = recent; loading = false }
         else { loading = true }
         failed = false
         defer { loading = false }

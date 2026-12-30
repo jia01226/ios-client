@@ -308,7 +308,7 @@ extension Message {
     }
 
     /// 128：刚才那一回，柯写了一篇「夜里」，服务器发一条「夜里日记 · 刚才那一回」，带一个 kind 为 night 的附件
-    /// （ke-night://<id>）。聊天里画成一张卡：她就在卡上点喜欢不喜欢、下回想要怎样，点卡打开那一篇。
+    /// （ke-night://<id>）。聊天里画成一张卡：点卡打开那一篇，再评价和填偏好。
     var nightCard: ChatAttachment? {
         guard sender == .ke else { return nil }
         return attachments?.first { $0.nightID != nil }

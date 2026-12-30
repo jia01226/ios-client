@@ -5,7 +5,7 @@ import UIKit
 // 1116 她：抽屉挪进日记里（日记页里点进去），原来抽屉那一瓣放药盒（从「我们」页挪过来，那页只留日历）。
 
 enum CamelliaEntry: String, CaseIterable, Identifiable {
-    case diary, dream, drawer, tarot, moments, memory, meds, wheel
+    case diary, dream, drawer, tarot, moments, table, memory, meds, wheel
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -13,6 +13,7 @@ enum CamelliaEntry: String, CaseIterable, Identifiable {
         case .dream: "梦"
         case .drawer: "抽屉"
         case .tarot: "塔罗"
+        case .table: "牌桌"
         case .moments: "朋友圈"
         case .memory: "记忆"
         case .meds: "药盒"
@@ -25,6 +26,7 @@ enum CamelliaEntry: String, CaseIterable, Identifiable {
         case .dream: "In dreams"
         case .drawer: "Kept close"
         case .tarot: "Written in stars"
+        case .table: "At the table"
         case .moments: "Little moments"
         case .memory: "To remember"
         case .meds: "Take care"
@@ -37,6 +39,7 @@ enum CamelliaEntry: String, CaseIterable, Identifiable {
         case .dream: "昨晚的梦里，也有你。"
         case .drawer: "悄悄收好的小小珍藏。"
         case .tarot: "抽一张，和你慢慢聊。"
+        case .table: "抽四张牌，陪我玩一局。"
         case .moments: "一些想和你分享的小事。"
         case .memory: "你说过的话，我记着。"
         case .meds: "按时吃药，我看着呢。"
@@ -49,6 +52,7 @@ enum CamelliaEntry: String, CaseIterable, Identifiable {
         case .dream: "走进梦里"
         case .drawer: "打开抽屉"
         case .tarot: "进入塔罗"
+        case .table: "开一局"
         case .moments: "看看动态"
         case .memory: "翻阅记忆"
         case .meds: "打开药盒"
@@ -78,6 +82,7 @@ struct CamelliaEvent: Equatable {
     }
 
     @Published private(set) var latest: [CamelliaEntry: CamelliaEvent] = [:]
+    private(set) var diaryPreview: [RemoteDiary] = []
     @Published private(set) var loaded = false
     private let api: APIClient
     private let defaults = UserDefaults.standard
@@ -102,7 +107,9 @@ struct CamelliaEvent: Equatable {
         async let momentRows = try? api.fetchMoments()
         async let drawerPage = try? api.fetchDrawer()
         async let garden = try? api.memoryGarden()
-        let (diaryRows, moments, drawer, page) = await (diaries, momentRows, drawerPage, garden)
+        let diaryRows = await diaries
+        if let diaryRows { diaryPreview = KeDiaryListView.filteredEntries(diaryRows) }
+        let (moments, drawer, page) = await (momentRows, drawerPage, garden)
         // 哪一样没接上，就留着上次的，不让那行字突然没了
         var found = latest
         let ke: Set<String> = ["柯", "ke", "ai", "assistant"]
@@ -202,7 +209,7 @@ struct KeSpaceView: View {
     @Environment(\.floatingDockInset) private var dockInset
 
     // 11-17 她：「加一个转盘放在塔罗下面」——七个入口，花一圈分七格
-    private static let order: [CamelliaEntry] = [.diary, .dream, .moments, .memory, .meds, .tarot, .wheel]
+    private static let order: [CamelliaEntry] = [.diary, .dream, .moments, .table, .memory, .meds, .tarot, .wheel]
     private static func wrap(_ n: Int) -> Int { ((n % order.count) + order.count) % order.count }
     private var selected: CamelliaEntry { Self.order[Self.wrap(step)] }
 
@@ -265,6 +272,15 @@ struct KeSpaceView: View {
         }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .task { await refresh() }
+        .task {
+            // Let the flower draw first; preparing the table never starts a hand.
+            await Task.yield()
+            guard !Task.isCancelled, line == .test1 else { return }
+            TableSession.shared.prepare()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            if open != .table { TableSession.shared.discardIfIdle() }
+        }
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await refresh(onlyIfStale: true) } } }
         .sensoryFeedback(.selection, trigger: step)
         // 塔罗抽完交给柯、抽屉里「去找柯要」：都会回聊天，盖着的页面先收起来
@@ -294,7 +310,7 @@ struct KeSpaceView: View {
         let diff = ((index - Self.wrap(step) + n / 2) % n + n) % n - n / 2
         let moved = diff != 0
         turn(to: step + diff)
-        guard moved, !reduceMotion else { go(entry); return }
+        guard moved, !reduceMotion, entry != .table, entry != .diary else { go(entry); return }
         entering = Task {
             try? await Task.sleep(for: .milliseconds(460))
             guard !Task.isCancelled else { return }
@@ -360,6 +376,7 @@ struct KeSpaceView: View {
         switch e.entry {
         case .diary: verb = "写下了日记"
         case .dream: verb = "记下了一个梦"
+        case .table: verb = "开了一局牌"
         case .moments: verb = "发了一条朋友圈"
         case .memory: verb = "记住了一件事"
         case .drawer: verb = "往抽屉里放了东西"
@@ -398,6 +415,7 @@ struct KeSpaceView: View {
         case .drawer: KeDrawerPage(line: line) { open = nil }
         case .meds: MedsPage(store: book, paper: Cool.paper, onClose: { open = nil; Task { await book.load() } })
         case .dream: KeDreamListView(line: line) { open = nil }
+        case .table: KeCardTable { open = nil }
         case .moments:
             MomentsView(store: moments, line: line)
         case .tarot: TarotView(line: line)

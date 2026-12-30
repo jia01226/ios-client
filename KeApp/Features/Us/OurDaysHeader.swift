@@ -15,20 +15,7 @@ struct OurDay: Identifiable, Equatable {
     var spoken: String { days == 0 ? prefix : "\(prefix) \(days) 天" }
 }
 
-// 只有花允许延伸到状态栏，日期和月历仍在安全区顶边裁切。
-struct DayBloomAnchor: PreferenceKey {
-    struct Placement {
-        let bounds: Anchor<CGRect>
-        let phase: Double
-    }
-    static let defaultValue: Placement? = nil
-    static func reduce(value: inout Placement?, nextValue: () -> Placement?) {
-        value = nextValue() ?? value
-    }
-}
-
 struct OurDaysHeader: View {
-    let month: Date
     let name: String
     let days: [OurDay]
     @Binding var selection: String
@@ -51,30 +38,39 @@ struct OurDaysHeader: View {
     var body: some View {
         // 目标和相位同一拍切换，不能先画出最终数字、下一帧又退回起点。
         let visible = displayed ?? current
+        let digits = String(visible?.days ?? 0).count
+        let figureSize = min(86, 306 / CGFloat(max(1, digits)))
         VStack(alignment: .leading, spacing: 4) {
-            Text(String(Calendar.current.component(.year, from: month)))
-                .font(KeFont.bloomDate(17)).tracking(4).foregroundStyle(BloomInk.year)
-            Text(name).font(KeFont.title(52, .largeTitle)).tracking(3).foregroundStyle(BloomInk.title)
-                .lineLimit(1).minimumScaleFactor(0.75)
-            HStack(spacing: 4) {
-                Text(visible?.prefix ?? "选择纪念日").font(KeFont.title(15, .body))
-                    .lineLimit(1).minimumScaleFactor(0.8).truncationMode(.middle)
-                    .contentTransition(.opacity).animation(reduced ? nil : .easeInOut(duration: 0.28), value: visible?.id)
-                if let day = visible, day.days > 0 {
+            Text(visible.map { $0.days == 0 ? $0.title : $0.prefix } ?? "选择纪念日")
+                .font(KeFont.title(16, .body)).tracking(1.1).foregroundStyle(BloomInk.caption)
+                .lineLimit(1).minimumScaleFactor(0.67).truncationMode(.middle)
+                .contentTransition(.opacity).animation(reduced ? nil : .easeInOut(duration: 0.28), value: visible?.id)
+            if let day = visible, day.days > 0 {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
                     DayReel(start: previous, end: day.days, direction: direction, landing: cycle, phase: cycle)
-                        .fixedSize().foregroundStyle(BloomInk.figure)
-                    Text("天").font(KeFont.title(15, .body)).fixedSize()
+                        .font(.custom("Baskerville", fixedSize: figureSize)).monospacedDigit()
+                        .foregroundStyle(BloomInk.title)
+                    Text("天").font(KeFont.title(20, .body)).foregroundStyle(BloomInk.title).fixedSize()
                 }
-                Image(systemName: "chevron.down").font(KeFont.body(10, .medium))
-                    .foregroundStyle(KeTag.champagne).padding(.leading, 4)
+                .frame(height: 91, alignment: .leading)
+            } else {
+                Text(visible == nil ? "日期" : "今天")
+                    .font(KeFont.title(40, .largeTitle)).foregroundStyle(BloomInk.title)
+                    .frame(height: 91)
             }
-            .foregroundStyle(BloomInk.caption).frame(minHeight: 44)
+            if days.count > 1 {
+                HStack(spacing: 8) {
+                    let index = days.firstIndex { $0.id == visible?.id } ?? 0
+                    let count = min(days.count, 5)
+                    let start = min(max(0, index - 2), days.count - count)
+                    ForEach(0..<count, id: \.self) { i in
+                        Circle().fill(index == i + start ? BloomInk.active : KeColor.accent.opacity(0.42))
+                            .frame(width: 5, height: 5)
+                    }
+                }
+            }
         }
-        .padding(.top, 16).padding(.bottom, 12).padding(.leading, 28).padding(.trailing, 76)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .anchorPreference(key: DayBloomAnchor.self, value: .bounds) {
-            DayBloomAnchor.Placement(bounds: $0, phase: cycle)
-        }
         .contentShape(Rectangle())
         .onTapGesture(perform: choose)
         .accessibilityElement(children: .ignore)
@@ -87,7 +83,8 @@ struct OurDaysHeader: View {
         .accessibilityAdjustableAction { move($0 == .increment ? 1 : -1) }
         .simultaneousGesture(DragGesture(minimumDistance: 14).onEnded { value in
             let t = value.translation
-            let d = abs(t.width) > abs(t.height) ? t.width : t.height
+            guard abs(t.width) > abs(t.height) else { return }
+            let d = t.width
             if abs(d) >= 26 { move(d < 0 ? 1 : -1) }
         })
         .onChange(of: current) { old, new in
@@ -106,7 +103,7 @@ struct OurDaysHeader: View {
 
     private func roll(from origin: Int, to target: OurDay) {
         previous = origin
-        withAnimation(.timingCurve(0.34, 0.04, 0.36, 1, duration: 1.74)) {
+        withAnimation(.timingCurve(0.17, 0.68, 0.16, 1, duration: 1.07)) {
             displayed = target
             cycle += 1
         }
@@ -148,7 +145,6 @@ private struct DayReel: View, Animatable {
                 }.clipped()
             }
         }
-        .font(KeFont.bloomDate(25, .title2)).monospacedDigit()
     }
 }
 

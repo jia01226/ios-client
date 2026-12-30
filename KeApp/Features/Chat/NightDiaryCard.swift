@@ -2,10 +2,7 @@ import SwiftUI
 
 // 128：刚才那一回结束，柯写了一篇「夜里」，服务器在聊天里发一条「夜里日记 · 刚才那一回」，
 // 带一个附件 {url: "ke-night://<id>", name: "<tag 或第一行>", kind: "night"}。
-// 这里画成一张卡：上面一两行摘要（点一下翻开日记 › 夜里的那一篇），下面就地点评——
-// 她说「我不想打字，很羞耻」：喜欢 / 一般 / 不喜欢点一下，「下回想要」每行点一个，「写一句」可有可无。
-// 点评和日记页「夜里」那一栏是同一份数据（NightStore.shared），哪边点的另一边都看得到。
-
+// 聊天里只放两行摘要。点整张卡进日记评价，避免表单高度改变后盖住下一条消息。
 private struct KeNightStoreKey: EnvironmentKey {
     static let defaultValue: NightStore? = nil
 }
@@ -57,69 +54,29 @@ struct NightDiaryCard: View {
     }
 }
 
-/// 有数据的那张：拉那一篇、就地点评
 private struct NightDiaryCardLive: View {
     @ObservedObject var store: NightStore
     let id: Int
     let title: String
     let fallback: String
     var onOpen: () -> Void
-    @FocusState private var focused: Int?
 
     var body: some View {
-        let entry = store.entry(id)
-        VStack(alignment: .leading, spacing: 10) {
-            NightDiaryCardFace(
-                title: title,
-                excerpt: NightDiaryCard.excerpt(entry, fallback: fallback),
-                saving: store.saving.contains(id),
-                offline: entry == nil && store.failed,
-                onOpen: onOpen
-            )
-            // 那一篇还没拉回来时点评那一块也先摆着（点不了、淡一点）：卡片从一开始就是这么高，
-            // 拉回来以后不长高——聊天记录里不会因为它往上顶一下
-            NightReviewControls(
-                entry: entry ?? RemoteNight(id: id),
-                error: store.errors[id],
-                draft: Binding(get: { store.drafts[id] ?? "" }, set: { store.drafts[id] = $0 }),
-                editing: store.editing.contains(id),
-                prefsOpen: store.prefsOpen.contains(id),
-                focus: $focused,
-                onRate: { r in Task { await store.rate(id, r) } },
-                onPref: { pref, value in Task { await store.setPref(id, pref, value) } },
-                onTogglePrefs: {
-                    if store.prefsOpen.contains(id) { store.prefsOpen.remove(id) } else { store.prefsOpen.insert(id) }
-                },
-                onEdit: {
-                    if let entry { store.startEditing(entry) }
-                    DispatchQueue.main.async { focused = id }
-                },
-                onSend: {
-                    focused = nil
-                    Task { await store.send(id) }
-                },
-                compact: true
-            )
-            .disabled(entry == nil)
-            .opacity(entry == nil ? 0.5 : 1)
-            .padding(.horizontal, 14)
-            .padding(.bottom, 12)
-        }
+        NightDiaryCardFace(
+            title: title,
+            excerpt: NightDiaryCard.excerpt(store.entry(id), fallback: fallback),
+            onOpen: onOpen
+        )
         .frame(maxWidth: Theme.shared.metric.bubbleMaxWidth, alignment: .leading)
         .background(NightCardSurface())
         .task(id: id) { await store.ensure(id) }
-        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("night-card-\(id)")
     }
 }
 
-/// 卡的上半截：小月亮、「夜里日记 · 刚才那一回」、一两行摘要、「点开看 ›」。整块点一下翻开那一篇
 private struct NightDiaryCardFace: View {
     let title: String
     let excerpt: String
-    var saving = false
-    /// 那一篇没拉下来（卡片下次出现会再拉）：右上角写一句，点卡片照样翻开日记
-    var offline = false
     var onOpen: () -> Void
 
     var body: some View {
@@ -132,8 +89,8 @@ private struct NightDiaryCardFace: View {
                         .accessibilityHidden(true)
                     Text(title).font(Ink.song(13)).foregroundStyle(Ink.secondary).lineLimit(1)
                     Spacer(minLength: 4)
-                    if saving { ProgressView().controlSize(.mini).tint(Ink.secondary) }
-                    Text(offline ? "没接上 · 点开看 ›" : "点开看 ›").font(Ink.song(12.5)).foregroundStyle(Ink.accent)
+                    Text("查看与评价 ›").font(Ink.song(13)).foregroundStyle(Ink.accent)
+                        .lineLimit(1).fixedSize()
                 }
                 // 两行的位置一直留着：那一篇拉回来以前和以后一样高，格子不变大小
                 Text(excerpt)
@@ -145,13 +102,13 @@ private struct NightDiaryCardFace: View {
             }
             .padding(.horizontal, 14)
             .padding(.top, 12)
-            .padding(.bottom, 4)
+            .padding(.bottom, 12)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title)：\(excerpt)")
-        .accessibilityHint("点开看这一篇")
+        .accessibilityHint("查看全文，给这篇日记评价")
         .accessibilityAddTraits(.isButton)
     }
 }

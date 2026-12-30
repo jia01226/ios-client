@@ -800,7 +800,7 @@ private struct NightEntryRow: View {
 /// 128：她的点评，不用打字：喜欢 / 一般 / 不喜欢（再点一下已选的就取消）；
 /// 下面一行小小的「备注（可不填）」+「存」（存过就是「备注：…」，点一下改）；
 /// 再下面「下回想要」收着一行，打开是六行，每行点一个。
-/// 日记 › 夜里每一条展开后、聊天里「夜里日记」卡上都是这一块。
+/// 只在日记页展开，不在聊天行里嵌套表单。
 struct NightReviewControls: View {
     let entry: RemoteNight
     let error: String?
@@ -814,17 +814,14 @@ struct NightReviewControls: View {
     var onTogglePrefs: () -> Void
     var onEdit: () -> Void
     var onSend: () -> Void
-    /// 聊天卡里窄一点、字小一点
-    var compact = false
 
     private var canSend: Bool { !(NightComment.clean(draft).isEmpty && entry.comment.isEmpty) }
-    private var chipHeight: CGFloat { compact ? 36 : 44 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: compact ? 8 : 10) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 ForEach(NightRating.allCases) { r in
-                    chip(r.label, on: entry.nightRating == r, size: compact ? 14 : 14.5) { onRate(r) }
+                    chip(r.label, on: entry.nightRating == r, size: 14.5) { onRate(r) }
                         .accessibilityHint(entry.nightRating == r ? "再点一下就取消" : "")
                 }
             }
@@ -847,7 +844,7 @@ struct NightReviewControls: View {
         let chosen = NightPref.allCases.compactMap { p in entry.prefs[p.rawValue].flatMap { p.label(for: $0) } }
         return Button(action: onTogglePrefs) {
             HStack(spacing: 6) {
-                Text("下回想要").font(Ink.song(compact ? 14 : 15)).foregroundStyle(Ink.primary)
+                Text("下回想要").font(Ink.song(15)).foregroundStyle(Ink.primary)
                 if !chosen.isEmpty && !prefsOpen {
                     Text(chosen.joined(separator: " · ")).font(Ink.song(12)).foregroundStyle(Ink.meText).lineLimit(1)
                 }
@@ -855,7 +852,7 @@ struct NightReviewControls: View {
                 Image(systemName: "chevron.down").font(.system(size: 11, weight: .light)).foregroundStyle(Ink.secondary)
                     .rotationEffect(.degrees(prefsOpen ? 180 : 0))
             }
-            .frame(minHeight: 36).contentShape(Rectangle())
+            .frame(minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(chosen.isEmpty ? "下回想要" : "下回想要，点了\(chosen.joined(separator: "，"))")
@@ -883,7 +880,7 @@ struct NightReviewControls: View {
         Button(action: action) {
             Text(text).font(Ink.song(size)).lineLimit(1).minimumScaleFactor(0.8)
                 .foregroundStyle(on ? Ink.meText : Ink.secondary)
-                .frame(maxWidth: .infinity, minHeight: chipHeight)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .background(Capsule().fill(on ? Ink.meFill : Color.clear))
                 .overlay(Capsule().stroke(on ? Color.clear : Ink.line.opacity(0.8), lineWidth: 0.8))
                 .contentShape(Capsule())
@@ -899,15 +896,15 @@ struct NightReviewControls: View {
             HStack(spacing: 6) {
                 // 提示字自己上色：聊天格子里没有外面那层墨色，系统默认的提示字淡得看不见
                 TextField("", text: $draft, prompt: Text("备注（可不填）").foregroundStyle(Ink.secondary))
-                    .font(Ink.song(compact ? 13.5 : 14.5)).submitLabel(.done)
+                    .font(Ink.song(14.5)).submitLabel(.done)
                     .foregroundStyle(Ink.primary)
                     .focused(focus, equals: entry.id)
                     .onSubmit(onSend)
-                    .padding(.horizontal, 12).frame(minHeight: compact ? 34 : 40)
+                    .padding(.horizontal, 12).frame(minHeight: 44)
                     .background(Capsule().fill(Ink.primary.opacity(0.05)))
                     .accessibilityIdentifier("night-note-\(entry.id)")
                 Button(action: onSend) {
-                    Text("存").font(Ink.song(14)).frame(minWidth: 44, minHeight: compact ? 34 : 40).contentShape(Rectangle())
+                    Text("存").font(Ink.song(14)).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(canSend ? Ink.accent : Ink.secondary.opacity(0.5))
@@ -917,14 +914,14 @@ struct NightReviewControls: View {
         } else {
             Button(action: onEdit) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("备注：" + entry.comment).font(Ink.song(compact ? 13.5 : 14.5)).lineSpacing(3)
+                    Text("备注：" + entry.comment).font(Ink.song(14.5)).lineSpacing(3)
                         .foregroundStyle(Ink.meText)
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                     Image(systemName: "pencil").font(.system(size: 11, weight: .light)).foregroundStyle(Ink.secondary)
                 }
-                .frame(minHeight: 32).contentShape(Rectangle())
+                .frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("备注：\(entry.comment)")

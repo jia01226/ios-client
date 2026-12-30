@@ -168,7 +168,7 @@ struct RootTabView: View {
     private var selectedNonChatPage: some View {
         switch selection {
         case .us:
-            UsPondView(line: chatLine).id(chatLine).transition(.opacity)
+            UsPondView(line: chatLine, back: { selectTab(.ke) }).id(chatLine).transition(.opacity)
         case .ke:
             Color.clear.allowsHitTesting(false)
         case .drawer:

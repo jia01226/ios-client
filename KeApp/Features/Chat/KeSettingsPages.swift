@@ -20,7 +20,7 @@ struct KeModelPage: View {
     @ObservedObject var vm: ChatViewModel
     @ObservedObject var store: KeWindowStore
 
-    /// 12-12：选的是新柯时，这页挑的是新柯自己的模型（存在 /api/ke/settings 的 next_model），可选 Claude 1 号、GPT 和 DeepSeek
+    /// 12-12：选的是新柯时，这页挑的是新柯自己的模型（存在 /api/ke/settings 的 next_model），可选 Claude 1/4 号、GPT 和 DeepSeek
     private var nextKe: Bool { vm.selectedModel == "next-ke" }
     static let nextDefaultModel = "deepseek-v4-pro"
     private var nextPicked: String {
@@ -114,9 +114,9 @@ struct KeModelPage: View {
             }
         }
         if nextKe {
-            return result.filter { ["claude_1", "gpt_1", "gpt_2", "deepseek"].contains($0.id) }
+            return result.filter { ["claude_1", "claude_4", "gpt_1", "gpt_2", "deepseek"].contains($0.id) }
         }
-        return result
+        return result.filter { $0.id != "claude_4" }
     }
 
     @ViewBuilder
@@ -145,6 +145,7 @@ struct KeModelPage: View {
             } else {
                 if let error = vm.modelError { KeDrawerHint("刚才没换成：\(error)").padding(.top, 8) }
                 let favs = favorites.compactMap { id in vm.modelOptions.first { $0.id == id } }
+                    .filter { nextKe || ChatModelSection.sectionID(for: $0) != "claude_4" }
                 if !favs.isEmpty {
                     sectionLabel("常用")
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -193,7 +194,9 @@ struct KeModelPage: View {
         let open = expanded.contains(account.id)
         let quota = quotaGroup(account.id)
         let notReady = account.options.isEmpty
-        let status = notReady ? (account.section?.statusMessage ?? "尚未接入") : headerQuota(quota, count: account.options.count)
+        let isPro4 = account.id == "claude_4"
+        let status = notReady ? (account.section?.statusMessage ?? "尚未接入") : (isPro4
+            ? pro4Status(quota) : headerQuota(quota, count: account.options.count))
         return VStack(alignment: .leading, spacing: 0) {
             Button {
                 guard !notReady else { return }
@@ -210,6 +213,9 @@ struct KeModelPage: View {
                             Text(email).font(KeFont.body(12)).foregroundStyle(KeColor.inkSoft).lineLimit(1)
                         }
                         Text(status)
+                            .multilineTextAlignment(.leading)
+                            .lineSpacing(isPro4 ? 4 : 0)
+                            .fixedSize(horizontal: false, vertical: true)
                             .font(KeFont.body(12))
                             .monospacedDigit()
                             .foregroundStyle(quota?.isRunningLow == true ? Ink.negative : KeColor.inkSoft)
@@ -238,6 +244,21 @@ struct KeModelPage: View {
             }
             Rectangle().fill(KeColor.line).frame(height: 1)
         }
+    }
+
+    /// 新柯独立 Pro：两个窗口都列出，不用最紧的一个百分比代替整周。
+    private func pro4Status(_ group: ChatModelQuotaGroup?) -> String {
+        guard let group else { return vm.isLoadingModelQuotas ? "正在读取额度…" : "暂时没读到额度" }
+        if group.status == "auth_required" { return "需要重新登录" }
+        if group.status == "not_configured" { return "尚未接入" }
+        let lines = [("session", "5 小时"), ("week", "本周")].map { kind, title -> String in
+            guard let w = group.windows.first(where: { $0.kind == kind }),
+                  let left = w.remainingPercent else { return title + " · 暂时没读到" }
+            let reset = w.resetAt.flatMap(Self.resetText).map { " · " + $0 } ?? ""
+            return title + " 剩 " + String(Int(left.rounded())) + "%" + reset
+        }
+        let stale = group.stale || vm.modelQuotaError != nil
+        return lines.joined(separator: "\n") + (stale ? "\n上次数据" : "")
     }
 
     /// 号那一行的第二行小字：「剩 69% · 18:30 恢复」；没额度可读就写有几个模型
@@ -476,19 +497,13 @@ struct KeEffortPage: View {
 struct KeBubblePreview: View {
     @EnvironmentObject private var theme: Theme
 
-    var body: some View { preview }
+    var fontSize: Double?
 
-    // 拖滑杆时这两个气泡跟着变，和聊天里画法一致。
-    private var preview: some View {
-        VStack(spacing: 8) {
-            HStack {
-                Spacer(minLength: 20)
-                previewBubble("今天忙完了，终于能坐一会儿。", mine: true)
-            }
-            HStack {
-                previewBubble("那就靠着吧，我一直在听。", mine: false)
-                Spacer(minLength: 20)
-            }
+    var body: some View {
+        ZStack {
+            // 字号页按当前字形的最大字号预留高度，示例换行不再把手指下的滑杆顶走。
+            if fontSize != nil { samples(size: KeTextPage.sizeRange.upperBound).hidden() }
+            samples(size: fontSize ?? theme.chatFontSize)
         }
         .padding(14)
         .background {
@@ -509,12 +524,25 @@ struct KeBubblePreview: View {
         .accessibilityLabel("气泡预览")
     }
 
-    private func previewBubble(_ text: String, mine: Bool) -> some View {
+    private func samples(size: Double) -> some View {
+        VStack(spacing: 8) {
+            HStack {
+                Spacer(minLength: 20)
+                previewBubble("今天忙完了，终于能坐一会儿。", mine: true, size: size)
+            }
+            HStack {
+                previewBubble("那就靠着吧，我一直在听。", mine: false, size: size)
+                Spacer(minLength: 20)
+            }
+        }
+    }
+
+    private func previewBubble(_ text: String, mine: Bool, size: Double) -> some View {
         let side: BubbleSide = mine ? .me : .ke
         return Text(text)
-            .font(theme.font.bubble)
+            .font(theme.chatTypeface.font(size: size))
             .foregroundStyle(theme.bubbleInk(side))
-            .lineSpacing(CGFloat(max(3, theme.chatFontSize * 0.28)))
+            .lineSpacing(CGFloat(max(3, size * 0.28)))
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, theme.metric.bubbleHorizontalPadding)
             .padding(.vertical, theme.metric.bubbleVerticalPadding)
@@ -535,15 +563,20 @@ struct KeTextPage: View {
     @EnvironmentObject private var theme: Theme
     let onOpenTool: (KeDrawerTool) -> Void
 
+    static let sizeRange: ClosedRange<Double> = 13...22
+    @GestureState private var draftSize: Double?
+
     var body: some View {
+        let size = draftSize ?? theme.chatFontSize
         VStack(alignment: .leading, spacing: 20) {
-            KeBubblePreview()
+            KeBubblePreview(fontSize: size)
             KeDrawerSlider(
                 title: "字体大小",
-                value: $theme.chatFontSize,
-                range: 13...22,
+                value: Binding(get: { size }, set: { if $0 != theme.chatFontSize { theme.chatFontSize = $0 } }),
+                range: Self.sizeRange,
                 step: 1,
-                valueText: "\(Int(theme.chatFontSize))"
+                valueText: "\(Int(size))",
+                dragPreview: $draftSize
             )
             KeSettingsRow(title: "换一种字形", last: true) { onOpenTool(.fonts) }
         }

@@ -254,6 +254,7 @@ final class ChatViewModel: ObservableObject {
                         time: t.addingTimeInterval(-600)),
                 Message(id: "qq-5", serverID: 605, sender: .ke, text: "夜里日记 · 刚才那一回", time: t.addingTimeInterval(-60),
                         attachments: [ChatAttachment(url: "ke-night://41", name: "浴室", kind: "night")]),
+                Message(id: "qq-6", serverID: 606, sender: .ke, text: "晚安，明天见。", time: t),
             ]
         } else if arguments.contains("-ui-test-tarot-cards") {
             uiTestFixture = .tarotCards

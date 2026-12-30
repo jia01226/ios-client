@@ -52,7 +52,15 @@ struct UsPondView: View {
 
     private var paper: Color { Cool.paper }
 
-    init(line: ChatLine) {
+    let back: () -> Void
+    @State private var expanded = false
+    @State private var selectedDate = Date.now
+    @State private var searching = false
+    @State private var nearTop = true
+    @State private var foldCandidate: Bool?
+
+    init(line: ChatLine, back: @escaping () -> Void) {
+        self.back = back
         self.line = line
         let stores = UsPondStores.shared(line)
         self.stores = stores
@@ -65,10 +73,6 @@ struct UsPondView: View {
     }
 
     var body: some View {
-        // 11-17 她：「日历占满空间了，不要再往下了，直接做里面的回滚」——整页不滚，
-        // 天数和月历钉住，只有下面的日程在自己那一块里上下滑
-        // 11-28 她给的新样子（图例、彩色班次、接下来、本月概览）一屏放不下：整页一起往下滑
-        // 12-05：首屏只显示页首和日历；上滑时待办按滚动进度渐显，内容顶对齐，不延迟、不居中。
         Group {
             if face == .shift { shiftScroll } else { classicScroll }
         }
@@ -78,14 +82,13 @@ struct UsPondView: View {
         // 左右和下边不剪（翻月时月历会横着挪，底下要能滑到浮着的底栏后面）
         .clipShape(ClipTopEdgeOnly())
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .backgroundPreferenceValue(DayBloomAnchor.self) { placement in
-            if let placement {
+        .backgroundPreferenceValue(LunarHeaderBounds.self) { anchor in
+            if let anchor {
                 GeometryReader { geo in
-                    let frame = geo[placement.bounds]
-                    let size = min(frame.width * 0.69, 328)
-                    CamelliaBloom(motion: .date, phase: placement.phase)
-                        .frame(width: size, height: size)
-                        .position(x: frame.minX + frame.width * 0.90, y: frame.minY + 44)
+                    let bounds = geo[anchor]
+                    let s = bounds.width / 426
+                    LunarArtwork(width: bounds.width, visible: bounds.maxY > 0 && !choosingAnniversary && !searching && editDay == nil && openEvent == nil)
+                        .position(x: bounds.midX, y: bounds.maxY - 201*s)
                 }
                 .allowsHitTesting(false)
             }
@@ -117,6 +120,13 @@ struct UsPondView: View {
             }
             .presentationDetents([.medium, .large])
         }
+        .sheet(isPresented: $searching) {
+            LunarSearch(events: events.events) { date in
+                face = .shift
+                selectDate(date)
+                searching = false
+            }
+        }
         .sheet(isPresented: $choosingAnniversary) { anniversarySheet }
         .fullScreenCover(item: $open) { entry in page(entry).swipeBackToClose { open = nil; Task { await book.load(); await notes.load() } } }
     }
@@ -132,11 +142,74 @@ struct UsPondView: View {
         }
     }
 
-    private var heroBlock: some View {
-        TimelineView(.everyMinute) { _ in
-            OurDaysHeader(month: month, name: Self.monthNames[Calendar.current.component(.month, from: month) - 1],
-                          days: ourDays, selection: $heroID) { choosingAnniversary = true }
-                .padding(.horizontal, -28)
+    private func heroBlock(width: CGFloat, top: CGFloat) -> some View {
+        let s = width / 426
+        let height = max(180, 418*s - top)
+        return ZStack(alignment: .topLeading) {
+            HStack(spacing: 0) {
+                Button(action: back) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "chevron.left").font(.system(size: 19, weight: .light))
+                        Text("我们").font(KeFont.title(19, .title3)).tracking(1)
+                    }.frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("返回聊天")
+                Spacer()
+                Button { searching = true } label: {
+                    Image(systemName: "magnifyingglass").frame(width: 44, height: 44)
+                }.accessibilityLabel("查找日程").accessibilityIdentifier("lunar-search")
+                Button {
+                    if face != .shift { face = .shift; setExpanded(false) }
+                    else { setExpanded(!expanded) }
+                } label: {
+                    Image(systemName: expanded && face == .shift ? "calendar.day.timeline.left" : "calendar")
+                        .frame(width: 44, height: 44)
+                }.accessibilityLabel(expanded ? "切换到周历" : "切换到月历")
+                    .accessibilityIdentifier("lunar-calendar")
+            }
+            .font(.system(size: 21, weight: .light)).buttonStyle(.plain)
+            .foregroundStyle(BloomInk.title).padding(.leading, 20).padding(.trailing, 14)
+            TimelineView(.everyMinute) { _ in
+                OurDaysHeader(name: Self.monthNames[Calendar.current.component(.month, from: month) - 1],
+                              days: ourDays, selection: $heroID) { choosingAnniversary = true }
+                    .frame(width: 198)
+                    .scaleEffect(min(s, 1.10), anchor: .topLeading)
+            }
+            .padding(.leading, 24*s)
+            .padding(.top, max(44, 113*s - top))
+        }
+        .frame(width: width, height: height, alignment: .topLeading)
+        .anchorPreference(key: LunarHeaderBounds.self, value: .bounds) { $0 }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, -28)
+    }
+
+    private func setExpanded(_ value: Bool) {
+        guard expanded != value else { return }
+        if value { month = vm.startOfMonth(for: selectedDate) }
+        else if !Calendar.current.isDate(selectedDate, equalTo: month, toGranularity: .month) {
+            selectedDate = vm.isCurrentMonth(month) ? .now : month
+        }
+        withAnimation(reduceMotion ? nil : .timingCurve(0.17, 0.68, 0.16, 1, duration: value ? 0.51 : 0.405)) {
+            expanded = value
+        }
+    }
+
+    private func selectDate(_ date: Date) {
+        selectedDate = date
+        month = vm.startOfMonth(for: date)
+        setExpanded(false)
+    }
+
+    private var weekOnly: Bool { face == .shift && !expanded }
+
+    private func flip(_ step: Int) {
+        if weekOnly {
+            if let date = Calendar.current.date(byAdding: .day, value: 7 * step, to: selectedDate) {
+                selectDate(date)
+            }
+        } else {
+            month = vm.month(byAdding: step, to: month)
         }
     }
 
@@ -155,19 +228,19 @@ struct UsPondView: View {
         let wasSwiping = swiping
         swiping = false
         if wasSwiping { tapQuietUntil = Date().addingTimeInterval(0.35) }
-        let flip = wasSwiping && abs(dx) > abs(dy) * Self.monthSwipeRatio && (abs(dx) > 40 || abs(predictedX) > 90)
-        guard flip else {
+        let shouldFlip = wasSwiping && abs(dx) > abs(dy) * Self.monthSwipeRatio && (abs(dx) > 40 || abs(predictedX) > 90)
+        guard shouldFlip else {
             withAnimation(.snappy(duration: 0.18)) { swipeX = 0 }
             return
         }
         let step = dx < 0 ? 1 : -1
         if reduceMotion {
-            month = vm.month(byAdding: step, to: month)
+            flip(step)
         } else {
             // 新的一月从手指来的那一侧滑进来
             var quiet = Transaction(); quiet.disablesAnimations = true
             withTransaction(quiet) {
-                month = vm.month(byAdding: step, to: month)
+                flip(step)
                 swipeX = CGFloat(step) * 60
             }
             withAnimation(.snappy(duration: 0.2)) { swipeX = 0 }
@@ -177,7 +250,6 @@ struct UsPondView: View {
 
     // MARK: 这一周 / 月历（原地展开）
 
-    private static var mondayCalendar: Calendar { var c = Calendar.current; c.firstWeekday = 2; return c }
     static let monthNames = ["一月", "二月", "三月", "四月", "五月", "六月", "七月", "八月", "九月", "十月", "十一月", "十二月"]
     private static let weekdayNames = ["一", "二", "三", "四", "五", "六", "日"]
 
@@ -185,7 +257,7 @@ struct UsPondView: View {
         VStack(spacing: 0) {
             // 11-17：原来的「日历 · 亲密几次」换成「排班 · 奶茶 · 出恭」三面切换（亲密的小心照旧挂在排班那面的格子上）
             HStack(alignment: .center, spacing: 6) {
-                CalendarFacePicker(face: $face)
+                CalendarFacePicker(face: $face).layoutPriority(1)
                 Spacer(minLength: 4)
                 // 137：点的范围放到 44×44，箭头本身不变
                 Button { month = vm.month(byAdding: -1, to: month) } label: {
@@ -193,8 +265,8 @@ struct UsPondView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("上个月")
-                Button { if !vm.isCurrentMonth(month) { month = vm.startOfMonth(for: .now) } } label: {
-                    Text("今天").font(KeFont.title(14, .body)).tracking(1)
+                Button { if face == .shift { selectDate(.now) } else { month = vm.startOfMonth(for: .now) } } label: {
+                    Text(Self.yearMonth(month)).font(KeFont.title(14, .body)).tracking(0.5)
                         .foregroundStyle(BloomInk.monthControl)
                         .lineLimit(1).fixedSize()
                         .frame(minWidth: 40, minHeight: 44).contentShape(Rectangle())
@@ -218,17 +290,11 @@ struct UsPondView: View {
         let cells = vm.monthCells(for: month)
         let rows = stride(from: 0, to: cells.count, by: 7).map { Array(cells[$0..<min($0 + 7, cells.count)]) }
         return VStack(spacing: rows.count > 5 ? 0 : 4) {
-            HStack(spacing: 0) {
-                ForEach(Self.weekdayNames, id: \.self) { name in
-                    Text(name).font(KeFont.title(13, .body)).foregroundStyle(BloomInk.week)
-                        .frame(maxWidth: .infinity).frame(height: 30).accessibilityHidden(true)
-                }
-            }
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                 HStack(spacing: 0) {
                     ForEach(0..<7, id: \.self) { i in
                         if i < row.count, let date = row[i] { cell(date, anniversaries: annDays) }
-                        else { Color.clear.frame(maxWidth: .infinity).frame(height: 68) }
+                        else { Color.clear.frame(maxWidth: .infinity).frame(height: face == .shift ? 55 : 68) }
                     }
                 }
             }
@@ -243,34 +309,68 @@ struct UsPondView: View {
 
     // MARK: 页首 + 月历
 
-    @ViewBuilder private var heroAndCalendar: some View {
-        // 10-31 她：最上面不要标题。右上那枚月牙是 RootTabView 画的，页面从它下面起
-        // 11-29：页首不再挂「左右划翻月」——整页往下滑时每一下都被它先接住判断一遍，滑着卡
-        heroBlock.padding(.top, 0)
-        // 11-30 她：页首下面那道细线去掉，月历往上挪
-        // 1116：一屏放下——月历常驻展开，翻月的箭头并进标题那一行
-        calendarHeader.padding(.top, 8)
-        // 11-28 她：图例不要
-        // 换一面就是一整张新的月历：旧的淡出，新的从下面轻轻浮上来
-        // 11-28 她：不要最外面的框（卡片拿掉，月历直接铺在纸上）
-        monthGrid
+    // 周历和月历共用星期、排班标注和原来的当天编辑器。
+    private var weekRow: some View {
+        HStack(spacing: 0) {
+            ForEach(LunarWeek.days(containing: selectedDate), id: \.self) { date in
+                dayCell(date, anniversary: isAnniversary(date))
+            }
+        }
+    }
+
+    private var lunarGrid: some View {
+        VStack(spacing: 0) {
+            if !weekOnly { calendarHeader.transition(.opacity.combined(with: .move(edge: .top))) }
+            HStack(spacing: 0) {
+                ForEach(Self.weekdayNames, id: \.self) { name in
+                    Text(name).font(KeFont.title(15, .body)).foregroundStyle(BloomInk.week)
+                        .frame(maxWidth: .infinity).frame(height: 30).accessibilityHidden(true)
+                }
+            }.padding(.bottom, 5)
+            Group {
+                if weekOnly { weekRow }
+                else { monthGrid }
+            }
             .offset(x: swipeX)
-            // 11-30：竖着划不再被它拦住（之前按在月历上往上划翻不到第二页）
-            .modifier(MonthSwipe(ratio: Self.monthSwipeRatio,
-                                 onChanged: monthSwipeChanged,
-                                 onEnded: monthSwipeEnded))
             .id(face)
-            .transition(reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: 12)),
-                                                              removal: .opacity))
-            .padding(.horizontal, -8)
-            .padding(.top, 16)
+            .transition(.opacity)
+        }
+        .contentShape(Rectangle())
+        .modifier(MonthSwipe(ratio: Self.monthSwipeRatio, onChanged: monthSwipeChanged, onEnded: monthSwipeEnded))
+        .padding(.horizontal, -15)
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+
+    @ViewBuilder private func heroAndCalendar(_ viewport: GeometryProxy) -> some View {
+        heroBlock(width: min(515, viewport.size.width), top: max(viewport.safeAreaInsets.top, 44))
+            .id("lunar-top")
+        lunarGrid
+        if face == .shift {
+            Button { setExpanded(!expanded) } label: {
+                Image(systemName: "chevron.down").font(.system(size: 15, weight: .regular))
+                    .rotationEffect(.degrees(expanded ? 180 : 0))
+                    .foregroundStyle(BloomInk.active)
+                    .frame(maxWidth: .infinity, minHeight: 34).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityIdentifier("lunar-expand")
+            .accessibilityLabel(expanded ? "收回月历" : "展开月历")
+            if !expanded {
+                LunarJournal(date: selectedDate, events: events.events(on: selectedDate),
+                             shift: vm.shift(on: selectedDate).map { vm.shiftDisplay($0, on: selectedDate) },
+                             plan: vm.shiftPlan(on: selectedDate)?.timeSummary,
+                             edit: { editDay = PondDay(date: selectedDate) }, open: { openEvent = $0 })
+                    .id(Calendar.current.startOfDay(for: selectedDate))
+                    .transition(.opacity)
+            }
+        }
     }
 
     /// 体重、出恭两面：页首 + 月历 + 下面的面板，整页一起滚（跟以前一样）
     private var classicScroll: some View {
+        GeometryReader { viewport in
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                heroAndCalendar
+                heroAndCalendar(viewport)
                 Color.clear.frame(height: 28)
                 if face == .weight {
                     WeightPanel(store: bodyLog, month: month, day: $weightDay) { editingWeight = $0 }
@@ -283,20 +383,20 @@ struct UsPondView: View {
                 }
             }
             .padding(.horizontal, 28)
-            .padding(.top, 8)
             .padding(.bottom, 24 + dockInset)
         }
         .scrollIndicators(.hidden)
+        }
     }
 
     // MARK: 月历、日程与概览共用一条滚动轴
 
     private var shiftScroll: some View {
         GeometryReader { viewport in
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    VStack(alignment: .leading, spacing: 0) { heroAndCalendar }
-                        .padding(.top, 8)
+                    heroAndCalendar(viewport)
 
                     TimelineView(.everyMinute) { tick in
                         let upcoming = CalendarEvent.upcoming(events.events, now: tick.date)
@@ -314,18 +414,46 @@ struct UsPondView: View {
                 // 空日程、四行的短月也能上滑到概览，不用往月历下面塞一整屏空白。
                 .frame(minHeight: viewport.size.height + 112, alignment: .top)
                 .coordinateSpace(name: "us-calendar-content")
+                .onGeometryChange(for: Bool.self) { geo in
+                    geo.frame(in: .named("us-shift-viewport")).minY >= -46
+                } action: { nearTop = $0 }
+                .onGeometryChange(for: Bool.self) { geo in
+                    geo.frame(in: .named("us-shift-viewport")).minY > 34
+                } action: { pulled in
+                    if pulled && !expanded { setExpanded(true) }
+                }
             }
             .coordinateSpace(name: "us-shift-viewport")
             .scrollIndicators(.hidden)
-            // 滑到安全区边缘的字柔和褪去，不给上层的山茶花加模糊。
-            .mask {
-                VStack(spacing: 0) {
-                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-                        .frame(height: 20)
-                    Color.black
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 12, coordinateSpace: .named("us-shift-viewport"))
+                    .onChanged { gesture in
+                        if foldCandidate == nil {
+                            let topOfGrid = min(viewport.size.width, 515) * 418 / 426 - max(viewport.safeAreaInsets.top, 44)
+                            foldCandidate = expanded && nearTop && gesture.startLocation.y >= topOfGrid - 10
+                                && gesture.startLocation.y < topOfGrid + 425
+                        }
+                    }
+                    .onEnded { gesture in
+                        defer { foldCandidate = nil }
+                        let delta = gesture.translation
+                        guard foldCandidate == true, expanded, delta.height < -66,
+                              abs(delta.height) > abs(delta.width) * 1.5 else { return }
+                        setExpanded(false)
+                    }
+            )
+            .onChange(of: expanded) { _, isOpen in
+                guard !isOpen else { return }
+                // Wait for the scroll view to finish the finger-up transaction before re-anchoring.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+                    guard !expanded else { return }
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.31)) {
+                        proxy.scrollTo("lunar-top", anchor: .top)
+                    }
                 }
             }
             .accessibilityIdentifier("us-shift-scroll")
+            }
         }
     }
 
@@ -629,6 +757,7 @@ struct UsPondView: View {
 
     /// 一天：Didot 数字，下面就是班次；今天淡蓝圆底，月经淡粉圆底，纪念日 ☾、亲密小心挂在右上
     private func dayCell(_ date: Date, anniversary: Bool) -> some View {
+        let selected = Calendar.current.isDate(date, inSameDayAs: selectedDate)
         let isToday = Calendar.current.isDateInToday(date)
         let period = isPeriod(date)
         let times = love.count(on: date)
@@ -641,15 +770,17 @@ struct UsPondView: View {
         return Button {
             // 刚滑过月就不算点了这一天
             guard !swiping, Date() > tapQuietUntil else { return }
-            editDay = PondDay(date: date)
+            if selected && weekOnly { editDay = PondDay(date: date) }
+            else { selectDate(date) }
         } label: {
-            VStack(spacing: 4) {
+            VStack(spacing: 3) {
                 Text("\(Calendar.current.component(.day, from: date))")
-                    .font(KeFont.bloomDate(19)).fontWeight(isToday ? .medium : .regular).monospacedDigit()
-                    .foregroundStyle(BloomInk.dateColor(date))
+                    .font(KeFont.bloomDate(18)).fontWeight(selected ? .medium : .regular).monospacedDigit()
+                    .foregroundStyle(selected ? BloomInk.selected : BloomInk.dateColor(date))
                     .lineLimit(1).minimumScaleFactor(0.7)
-                    .frame(width: 36, height: 36)
-                    .background(Circle().fill(isToday ? BloomInk.today : .clear))
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(selected ? BloomInk.today : .clear))
+                    .overlay(Circle().strokeBorder(selected ? BloomInk.active : isToday ? KeColor.accent : .clear, lineWidth: 1))
                     .overlay(alignment: .topTrailing) {
                         if anniversary || (!dayEvents.isEmpty && shiftName != nil && !visit) || dayEvents.count > 1 {
                             Circle().fill(BloomInk.pin).frame(width: 4, height: 4).offset(x: 2, y: 1)
@@ -662,9 +793,7 @@ struct UsPondView: View {
                         }
                     }
                 if let shown {
-                    // 11-30 她选 ③：不要底色小胶囊。早班 / 副班只写一个字；开会、就医、秋游这些写全、加粗，自己跳出来
-                    let isDailyShift = !visit && (shiftName.map { $0.contains("早") || $0.contains("副") } ?? false)
-                    Text(isDailyShift ? String(shown.prefix(1)) : shown)
+                    Text(shown)
                         .font(KeFont.title(12, .caption)).tracking(0.5)
                         .lineLimit(1).minimumScaleFactor(0.7)
                         .foregroundStyle(BloomInk.entry)
@@ -673,7 +802,7 @@ struct UsPondView: View {
                     Color.clear.frame(height: 20)
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 68, maxHeight: 68, alignment: .top)   // 三面同一个高度，切换不跳
+            .frame(maxWidth: .infinity, minHeight: 55, maxHeight: 55, alignment: .top)
             .background(alignment: .top) { if period { periodBand(date) } }
             .contentShape(Rectangle())
         }
@@ -682,9 +811,11 @@ struct UsPondView: View {
                             + (times > 0 ? "，亲密 \(times) 次" : "")
                             + (visit ? "，就医" : "")
                             + (dayEvents.isEmpty ? "" : "，\(dayEvents.count) 个日程"))
-        .accessibilityHint("打开这一天：日程、排班、月经、亲密")
+        .accessibilityHint(selected && weekOnly ? "编辑这一天的日程、排班、月经和亲密" : "查看这一天，再点一次编辑")
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier(vm.calendarDayIdentifier(date))
         .contextMenu {
+            Button { editDay = PondDay(date: date) } label: { Label("编辑这一天", systemImage: "square.and.pencil") }
             Text(times > 0 ? "这天亲密 \(times) 次" : "这天还没有亲密记录")
             Button { Task { await love.setCount(times + 1, on: date) } } label: { Label("加一次", systemImage: "plus") }
             if times > 0 { Button { Task { await love.setCount(times - 1, on: date) } } label: { Label("减一次", systemImage: "minus") } }
@@ -750,7 +881,7 @@ struct UsPondView: View {
                                       style: .continuous)
             .fill(BloomInk.range)
             .frame(height: 21)
-            .padding(.top, 7.5)
+            .padding(.top, 4.5)
             .padding(.leading, left ? 4 : 0)
             .padding(.trailing, right ? 12 : 0)
             .accessibilityHidden(true)

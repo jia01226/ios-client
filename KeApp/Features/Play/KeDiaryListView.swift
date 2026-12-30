@@ -156,6 +156,7 @@ struct KeDiaryListView: View {
                 .task(id: night.entries.contains { $0.id == openingNightID }) {
                     guard let id = openingNightID, !nightOpened, night.entry(id) != nil else { return }
                     nightOpened = true
+                    if let filter = night.filter, night.entry(id)?.nightKind != filter { night.filter = nil }
                     night.expanded.insert(id)
                     try? await Task.sleep(nanoseconds: 120_000_000)
                     proxy.scrollTo(NightPane.anchor(id), anchor: .top)
@@ -233,7 +234,16 @@ struct KeDiaryListView: View {
     }
 
     private func refreshNight() {
-        Task { await night.start(APIClient(baseURL: line.apiBaseURL), key: line.apiBaseURL.absoluteString) }
+        Task {
+            await night.start(APIClient(baseURL: line.apiBaseURL), key: line.apiBaseURL.absoluteString)
+            guard let id = openingNightID, !nightOpened else { return }
+            // 旧卡可能不在第一页；加载到目标所在页，无法继续时不循环重试。
+            while !night.reachedEnd, !night.loadingMore, night.entry(id) == nil,
+                  let oldest = night.entries.map(\.id).min(), id < oldest {
+                await night.loadMore()
+                if night.moreFailed || night.entries.map(\.id).min() == oldest { break }
+            }
+        }
     }
 
     private var header: some View {
@@ -338,9 +348,15 @@ struct KeDiaryListView: View {
     }
 
     /// 107：她说每次点开都转圈。看过一次就记住，再点开先摆上次的，后台悄悄更新。
-    @MainActor static var cache: [RemoteDiary] = []
+    @MainActor private static var cache: [String: [RemoteDiary]] = [:]
+    @MainActor static func recent(_ line: ChatLine) -> [RemoteDiary] {
+        if let rows = cache[line.rawValue], !rows.isEmpty { return rows }
+        return KeCamelliaStore.shared(line).camellia.diaryPreview
+    }
+    @MainActor private static var pending: [String: Task<[RemoteDiary], Error>] = [:]
     private func load() async {
-        if !Self.cache.isEmpty { entries = Self.cache; loading = false }
+        let recent = Self.recent(line)
+        if !recent.isEmpty { entries = recent; loading = false }
         else { loading = true }
         // 120：要翻开的那篇在记住的那份里已经能看，就先翻开；还锁着（多半是旧的）就等新的
         if let id = openingID, !opened, let cached = entries.first(where: { $0.id == id }), !Self.isLocked(cached) {
@@ -359,10 +375,21 @@ struct KeDiaryListView: View {
     }
     /// 120：聊天里「锁着的日记」也用这一份：只要柯写的、不要梦，新的在上面；拉到就记进 cache。
     @MainActor static func fetchKeEntries(line: ChatLine) async throws -> [RemoteDiary] {
-        let rows = try await APIClient(baseURL: line.apiBaseURL).fetchDiaries(query: "", offset: 0, limit: 500)
+        let key = line.rawValue
+        if let running = pending[key] { return try await running.value }
+        let task = Task {
+            let rows = try await APIClient(baseURL: line.apiBaseURL).fetchDiaries(query: "", offset: 0, limit: 500)
+            let entries = filteredEntries(rows)
+            cache[key] = entries
+            return entries
+        }
+        pending[key] = task
+        defer { pending[key] = nil }
+        return try await task.value
+    }
+    static func filteredEntries(_ rows: [RemoteDiary]) -> [RemoteDiary] {
         let ke: Set<String> = ["柯", "ke", "ai", "assistant"]
         let entries = rows.filter { $0.kind != "dream" && ke.contains($0.author ?? "柯") }.sorted { ($0.created_at, $0.id) > ($1.created_at, $1.id) }
-        cache = entries
         return entries
     }
     /// 120：「去找柯要」替她说的那句。日记里的按钮和聊天里的「锁着的日记」用同一句；

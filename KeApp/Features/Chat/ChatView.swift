@@ -1883,7 +1883,7 @@ struct ChatView: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("open-usage-dashboard")
 
-                ForEach(modelSections) { section in
+                ForEach(modelSections.filter { $0.id != "claude_4" }) { section in
                     modelDisclosure(section)
                 }
             }
@@ -2047,6 +2047,7 @@ struct ChatView: View {
     private func modelRouteTitle(_ id: String) -> String {
         switch ChatModelSection.normalizedGroup(id) {
         case "claude_1": return "Claude 1"
+        case "claude_4": return "Claude 4"
         case "claude_3": return "Claude 3"
         case "claude_2": return "Claude 2"
         case "gpt": return "GPT"
@@ -2063,7 +2064,7 @@ struct ChatView: View {
 
     private func modelQuotaSummary(for id: String) -> String? {
         let normalized = ChatModelSection.normalizedGroup(id)
-        guard ["claude_1", "claude_3", "claude_2", "gpt"].contains(normalized) else { return nil }
+        guard ["claude_1", "claude_4", "claude_3", "claude_2", "gpt"].contains(normalized) else { return nil }
         guard let quota = modelQuotaGroup(for: normalized) else {
             if vm.isLoadingModelQuotas { return "正在读取额度…" }
             if vm.modelQuotaError != nil { return "额度暂时没读到" }

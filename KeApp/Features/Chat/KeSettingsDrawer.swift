@@ -30,16 +30,12 @@ enum KeDrawerTool {
     case search, dates, fonts, appearance, usage, all, workshop
 }
 
-// MARK: - 滑杆按住时别把横向拖动当成「收回抽屉」
-
-private struct KeDrawerControlActiveKey: EnvironmentKey {
-    static let defaultValue: Binding<Bool> = .constant(false)
-}
-
-extension EnvironmentValues {
-    var keDrawerControlActive: Binding<Bool> {
-        get { self[KeDrawerControlActiveKey.self] }
-        set { self[KeDrawerControlActiveKey.self] = newValue }
+// 原生 Slider 的 onEditingChanged 可能比外层横拖晚一帧，不能用它决定手势归属。
+private struct KeDrawerSliderFrames: PreferenceKey {
+    static let space = "ke-drawer-overlay"
+    static let defaultValue: [CGRect] = []
+    static func reduce(value: inout [CGRect], nextValue: () -> [CGRect]) {
+        value.append(contentsOf: nextValue())
     }
 }
 
@@ -78,7 +74,7 @@ struct KeDrawerOverlay<Content: View>: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @AppStorage(CamelliaPalette.storageKey) private var savedPalette = CamelliaPalette.defaultPalette.rawValue
     @State private var closingDrag: CGFloat = 0
-    @State private var controlActive = false
+    @State private var sliderFrames: [CGRect] = []
     /// 127：抽屉停稳了才换成玻璃；拉出来、滑进滑出的路上是一张实心纸（不让模糊跟着每帧重采样底下的聊天）
     @State private var settled = false
 
@@ -109,7 +105,6 @@ struct KeDrawerOverlay<Content: View>: View {
                 // 一直留在层级里，只是推到屏幕外：这样收回时也有滑出去的动画。
                 KeDrawerContentHost(key: contentKey, content: content())
                     .equatable()
-                    .environment(\.keDrawerControlActive, $controlActive)
                     .frame(width: width)
                     .frame(maxHeight: .infinity)
                     // 11-19 她：「退出设置的时候字会闪过」——以前一往右划就从玻璃一下子换成实心纸，背景一亮、字跟着一闪。
@@ -138,10 +133,9 @@ struct KeDrawerOverlay<Content: View>: View {
                     .accessibilityAction(.escape) { close() }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+            .coordinateSpace(name: KeDrawerSliderFrames.space)
+            .onPreferenceChange(KeDrawerSliderFrames.self) { sliderFrames = $0 }
             .simultaneousGesture(closeGesture(width: width))
-        }
-        .onChange(of: isOpen) { _, open in
-            if !open { controlActive = false }
         }
         .task(id: isOpen) {
             guard isOpen else {
@@ -174,18 +168,19 @@ struct KeDrawerOverlay<Content: View>: View {
         }
     }
 
-    /// 往右划收回。滑杆按着的时候不算。
+    /// 只看起点：从滑杆起手，拖出轨道也不能带走面板；从别处起手仍能正常右划。
     private func closeGesture(width: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 14)
+        DragGesture(minimumDistance: 14, coordinateSpace: .named(KeDrawerSliderFrames.space))
             .onChanged { value in
-                guard isOpen, !controlActive else { return }
+                guard isOpen else { return }
+                if closingDrag == 0, sliderFrames.contains(where: { $0.contains(value.startLocation) }) { return }
                 let dx = value.translation.width, dy = value.translation.height
                 guard dx > 0, abs(dx) > abs(dy) * 1.2 else { return }
                 closingDrag = dx
             }
             .onEnded { value in
                 guard isOpen else { return }
-                let shouldClose = !controlActive && closingDrag > 0
+                let shouldClose = closingDrag > 0
                     && (closingDrag > width * 0.32 || value.predictedEndTranslation.width > width * 0.7)
                 withAnimation(KeDrawerMotion.animation(reduceMotion: reduceMotion)) {
                     closingDrag = 0
@@ -512,28 +507,32 @@ struct KeSettingsHome: View {
         selectedOption?.displayName ?? vm.selectedModel
     }
 
-    /// 现在用的这个号还剩多少。服务器说了这一句实际走哪个号就听它的；
-    /// 新柯（next-ke）菜单里不挂号，其实是 Claude 1 号在说话（12-12），就看 1 号。
+    // 新柯与旧柯分开：切换模型后立即切换额度；没有该号数据时绝不借用其他号。
     private var quota: ChatModelQuotaGroup? {
-        if isNextKe && ((store.settings?.nextModel ?? "").isEmpty ? KeModelPage.nextDefaultModel : (store.settings?.nextModel ?? "")).hasPrefix("deepseek") { return nil }
         let groups = vm.modelQuotaCatalog?.groups ?? []
+        if isNextKe {
+            guard let group = ChatModelSection.nextAccountID(store.settings?.nextModel ?? "") else { return nil }
+            return groups.first { ChatModelSection.normalizedGroup($0.id) == group }
+        }
         if let route = vm.modelQuotaCatalog?.currentRouteGroup, !route.isEmpty,
+           ChatModelSection.normalizedGroup(route) != "claude_4",
            let hit = groups.first(where: { ChatModelSection.normalizedGroup($0.id) == ChatModelSection.normalizedGroup(route) }) {
             return hit
         }
         guard let option = selectedOption else { return nil }
-        let group = isNextKe ? "claude_1"
-            : ChatModelSection.normalizedGroup(option.family ?? option.group ?? option.provider ?? "")
-        return groups.first { ChatModelSection.normalizedGroup($0.id) == group }
+        return groups.first { ChatModelSection.normalizedGroup($0.id) == ChatModelSection.sectionID(for: option) }
     }
 
     private var isNextKe: Bool { vm.selectedModel == "next-ke" }
 
-    /// 新柯现在走的号（12-12：先只显示，能不能挑模型等服务器那边接上）
-    private var nextKeRoute: String {
-        guard let quota else { return "Claude" }
-        let n = ChatModelSection.normalizedGroup(quota.id)
-        return n.hasPrefix("claude_") ? "Claude \(n.dropFirst(7))号" : quota.label
+    private var quotaTitle: String {
+        var parts = ["额度"]
+        if isNextKe, let group = ChatModelSection.nextAccountID(store.settings?.nextModel ?? ""), group.hasPrefix("claude_") {
+            parts.append("Claude \(group.dropFirst(7))号")
+        }
+        if let plan = quotaPlan, !plan.isEmpty { parts.append(plan) }
+        if quota?.stale == true || vm.modelQuotaError != nil { parts.append("上次数据") }
+        return parts.joined(separator: " · ")
     }
 
     /// 新柯自己挑的模型名（没挑过是服务器默认的 Opus 4.6）
@@ -587,7 +586,7 @@ struct KeSettingsHome: View {
     private func quotaTile(wide: Bool) -> some View {
         let windows = Array((quota?.windows ?? []).filter { $0.usedPercent != nil }.prefix(2))
         return VStack(alignment: .leading, spacing: 8) {
-            Text("额度" + (quotaPlan.map { " · \($0)" } ?? ""))
+            Text(quotaTitle)
                 .font(KeFont.body(12)).foregroundStyle(KeColor.inkSoft)
             if windows.isEmpty {
                 Text(quota?.compactRemainingText ?? "—").font(KeFont.body(20, .semibold))
@@ -892,7 +891,18 @@ struct KeDrawerSlider: View {
     let range: ClosedRange<Double>
     var step: Double?
     let valueText: String
-    @Environment(\.keDrawerControlActive) private var controlActive
+    var dragPreview: GestureState<Double?>?
+    @Environment(\.layoutDirection) private var direction
+
+    // 按触点而不是相对位移选档，直接点轨道也能选。两端给滑块各留半个把手。
+    private func position(_ x: CGFloat, width: CGFloat) -> Double {
+        let inset = min(18, width / 4)
+        let fraction = min(1, max(0, (x - inset) / max(1, width - 2 * inset)))
+        let progress = direction == .rightToLeft ? 1 - fraction : fraction
+        let delta = Double(progress) * (range.upperBound - range.lowerBound)
+        let offset = step.map { (delta / $0).rounded() * $0 } ?? delta
+        return min(range.upperBound, range.lowerBound + offset)
+    }
 
     var body: some View {
         VStack(spacing: 6) {
@@ -905,9 +915,34 @@ struct KeDrawerSlider: View {
             .foregroundStyle(Ink.secondary)
             Group {
                 if let step {
-                    Slider(value: $value, in: range, step: step, onEditingChanged: { controlActive.wrappedValue = $0 })
+                    Slider(value: $value, in: range, step: step)
                 } else {
-                    Slider(value: $value, in: range, onEditingChanged: { controlActive.wrappedValue = $0 })
+                    Slider(value: $value, in: range)
+                }
+            }
+            .frame(minHeight: 44)
+            .background {
+                GeometryReader { geo in
+                    Color.clear.preference(key: KeDrawerSliderFrames.self, value: [
+                        geo.frame(in: .named(KeDrawerSliderFrames.space)).insetBy(dx: -12, dy: -8)
+                    ])
+                }
+            }
+            .overlay {
+                if let dragPreview {
+                    // 只接管直接触摸，保留系统滑杆的旁白与键盘调节。取消手势时草稿自动复位。
+                    GeometryReader { geo in
+                        Color.clear.contentShape(Rectangle())
+                            .gesture(DragGesture(minimumDistance: 0)
+                                .updating(dragPreview) { drag, draft, _ in
+                                    draft = position(drag.location.x, width: geo.size.width)
+                                }
+                                .onEnded { drag in
+                                    let result = position(drag.location.x, width: geo.size.width)
+                                    value = result
+                                })
+                            .accessibilityHidden(true)
+                    }
                 }
             }
             .tint(Ink.accent)

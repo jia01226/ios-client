@@ -85,7 +85,7 @@ final class QQChatTests: XCTestCase {
                             attachments: [ChatAttachment(url: "ke-night://41", name: "", kind: "night")])
         XCTAssertTrue(ChatCollectionTimelineController.isStaticallySized(ChatTimelineItem(kind: .message, message: plain, isHighlighted: false)))
         XCTAssertTrue(ChatCollectionTimelineController.isStaticallySized(ChatTimelineItem(kind: .date("2026-10-20"), message: plain, isHighlighted: false)))
-        XCTAssertFalse(ChatCollectionTimelineController.isStaticallySized(ChatTimelineItem(kind: .message, message: night, isHighlighted: false)))
+        XCTAssertTrue(ChatCollectionTimelineController.isStaticallySized(ChatTimelineItem(kind: .message, message: night, isHighlighted: false)))
         XCTAssertFalse(ChatCollectionTimelineController.isStaticallySized(ChatTimelineItem(kind: .tool("t1"), message: plain, isHighlighted: false)))
     }
 
@@ -141,6 +141,35 @@ final class QQChatTests: XCTestCase {
     // MARK: 夜里日记卡
 
     private let nightKey = ChatAttachment(url: "ke-night://41", name: "浴室", kind: "night")
+
+    func testNightCardHistoryKeepsRepliesAndNewScene() {
+        let start = Date()
+        func card(_ id: Int, _ seconds: TimeInterval) -> Message {
+            Message(id: "n\(id)", serverID: id, sender: .ke, text: "夜里日记 · 刚才那一回", time: start.addingTimeInterval(seconds),
+                    attachments: [ChatAttachment(url: "ke-night://\(id)", name: "", kind: "night")])
+        }
+        let normal = Message(id: "normal", sender: .me, text: "晚安", time: start.addingTimeInterval(20))
+        let next = Message(id: "new", sender: .me, text: "新一回", time: start.addingTimeInterval(900), sceneMode: "bedroom")
+        let history = [card(28,0), normal, card(29,95), card(30,157), card(31,682), card(32,824), next, card(33,950), card(34,5000)]
+        func rows(_ target: String? = nil) -> [String] {
+            ChatTimelineItem.make(messages: history, highlightedMessageID: target, visibleSegmentCount: { _ in nil })
+                .filter { $0.kind == .message }.map(\.messageID)
+        }
+        XCTAssertEqual(rows(), ["n28","normal","new","n33","n34"])
+        XCTAssertTrue(rows("n31").contains("n31"))
+        XCTAssertEqual(history.count, 9)
+        let saved = ChatTimelineItem.make(messages: history, highlightedMessageID: nil, quotedIDs: [29],
+                                          pinnedIDs: [30], visibleSegmentCount: { _ in nil })
+        XCTAssertTrue(saved.contains { $0.messageID == "n29" && $0.isQuoted })
+        XCTAssertTrue(saved.contains { $0.messageID == "n30" && $0.isPinned })
+        // 新版服务端已分回合，不能把用户真实的下一回折掉。
+        let distinct = [35, 36].map { id in
+            Message(id: "n\(id)", serverID: id, sender: .ke, text: "夜里日记", time: start,
+                    attachments: [ChatAttachment(url: "ke-night://\(id)", name: "", kind: "night")])
+        }
+        XCTAssertEqual(ChatTimelineItem.make(messages: distinct, highlightedMessageID: nil, visibleSegmentCount: { _ in nil })
+            .filter { $0.kind == .message }.count, 2)
+    }
 
     func testNightCardIsRecognizedAndIsOneRow() {
         XCTAssertEqual(nightKey.nightID, 41)

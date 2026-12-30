@@ -232,7 +232,7 @@ struct ChatModelSection: Identifiable, Hashable, Sendable {
     let plan: String?
 
     /// 顺序按她定的接力优先级：1 号 Max → 3 号 → 2 号。
-    static let orderedIDs = ["claude_1", "claude_3", "claude_2", "gpt", "gpt_1", "gpt_2", "deepseek", "next_ke"]
+    static let orderedIDs = ["claude_1", "claude_4", "claude_3", "claude_2", "gpt", "gpt_1", "gpt_2", "deepseek", "next_ke"]
     /// 12-19 她：「claude2 号可以清了，没有号了，号坏了」——服务器就算还返回 2 号的模型和元数据，App 也不列出来。
     static let retiredSectionIDs: Set<String> = ["claude_2"]
 
@@ -264,6 +264,7 @@ struct ChatModelSection: Identifiable, Hashable, Sendable {
         let grouped = Dictionary(grouping: visibleOptions) { sectionID(for: $0) }
         let titles = [
             "claude_1": "Claude 1",
+            "claude_4": "Claude 4",
             "claude_3": "Claude 3",
             "claude_2": "Claude 2",
             "gpt": "GPT",
@@ -308,12 +309,25 @@ struct ChatModelSection: Identifiable, Hashable, Sendable {
     /// 两个 Claude 号的 `group` 都写 claude_subscription，所以先看 family，没有 family 的旧服务器再看 group / provider。
     static func sectionID(for option: ChatModelOption) -> String {
         if option.id == "next-ke" { return "next_ke" }
+        // 旧目录给 4 号发的是 1 号 family；换版本时先按稳定型号 ID 拆出来。
+        if option.id.hasPrefix("claude-subscription-pro4-") { return "claude_4" }
         return normalizedGroup(option.family ?? option.group ?? option.provider ?? "")
+    }
+
+    /// 先按本机刚选中的号取；异步额度回执可能还是上一条线路。
+    static func nextAccountID(_ model: String) -> String? {
+        if model.hasPrefix("claude-subscription-pro4-") { return "claude_4" }
+        if model.hasPrefix("claude-subscription-") { return "claude_1" }
+        if model.hasPrefix("codex2-subscription:") { return "gpt_2" }
+        if model.hasPrefix("codex-subscription:") { return "gpt_1" }
+        return nil
     }
 
     static func normalizedGroup(_ rawValue: String) -> String {
         let value = rawValue.lowercased().replacingOccurrences(of: "-", with: "_")
         // 11-26：3 号（Mignon 的 Pro）单独一栏；顺序由 orderedIDs 按 1→3→2 给出
+        if value == "claude_4" || value == "claude4" || value.hasPrefix("claude4_subscription")
+            || value.hasPrefix("claude_subscription_pro4_") { return "claude_4" }
         if value.contains("claude3") || value.contains("claude_3") { return "claude_3" }
         if value.contains("claude2") || value.contains("claude_2") { return "claude_2" }
         if value == "claude" || value.contains("claude_1")

@@ -10,7 +10,11 @@ final class CompanionPreviewTransport: URLProtocol {
     /// 12-16：/api/ke/settings 在验收里是活的——POST 改了什么就记住什么
     nonisolated(unsafe) static var keSettings: [String: Any] = {
         let seed = #"{"proactive_on":true,"quiet_weekday":"23:00-08:30","quiet_weekend":"23:00-10:30","night_gap":40,"xhs_per_day":5,"effort":"","next_model":"","next_effort":"","reach_mode":"mixed","slots":[{"name":"早上","span":"08:30-10:00","on":true},{"name":"午休","span":"12:00-13:30","on":true},{"name":"晚上","span":"19:00-22:30","on":true}],"daily_max":5,"pause_until":"","at_work":"soft","shift_hours":{},"talk_mode":"chat"}"#
-        return (try? JSONSerialization.jsonObject(with: Data(seed.utf8))) as? [String: Any] ?? [:]
+        var data = (try? JSONSerialization.jsonObject(with: Data(seed.utf8))) as? [String: Any] ?? [:]
+        if ProcessInfo.processInfo.arguments.contains("-ui-test-pro4") {
+            data["next_model"] = "claude-subscription-pro4-opus-4-6"
+        }
+        return data
     }()
 
     static func jsonBody(of request: URLRequest) -> [String: Any]? {
@@ -89,6 +93,11 @@ final class CompanionPreviewTransport: URLProtocol {
             switch path {
             case let p where p.hasSuffix("/api/sessions/active"):
                 body = #"{"id":1,"model":"next-ke"}"#
+            case let p where p.hasSuffix("/api/models") && ProcessInfo.processInfo.arguments.contains("-ui-test-pro4"):
+                body = #"{"models":["next-ke","claude-subscription-opus-5","claude-subscription-pro4-opus-4-6","claude-subscription-pro4-opus-5"],"default":"next-ke","options":[{"id":"next-ke"},{"id":"claude-subscription-opus-5","label":"Opus 5","family":"claude_1"},{"id":"claude-subscription-pro4-opus-4-6","label":"Pro 4号 · Opus 4.6","family":"claude_4"},{"id":"claude-subscription-pro4-opus-5","label":"Pro 4号 · Opus 5","family":"claude_4"}],"groups":[{"id":"claude_1","label":"Claude 1","plan":"Max"},{"id":"claude_4","label":"Claude 4","plan":"Pro"}]}"#
+            case let p where p.hasSuffix("/api/model-quotas") && ProcessInfo.processInfo.arguments.contains("-ui-test-pro4"):
+                // 刻意让服务端回执还停在 1 号，确认抽屉优先匹配刚选中的账号。
+                body = #"{"updatedAt":1797058694,"selectedGroup":"claude_1","currentRouteGroup":"claude_1","groups":[{"id":"claude_1","label":"Claude 1","configured":true,"available":true,"status":"available","remainingPercent":39,"stale":false,"source":"fixture","windows":[]},{"id":"claude_4","label":"Claude 4","configured":true,"available":true,"status":"available","stale":false,"source":"fixture","windows":[{"kind":"session","usedPercent":19,"remainingPercent":81,"windowMinutes":300,"resetAt":1799000000},{"kind":"week","usedPercent":8,"remainingPercent":92,"windowMinutes":10080,"resetAt":1799300000}]}]}"#
             case let p where p.hasSuffix("/api/models"):
                 body = #"{"models": ["next-ke", "claude-subscription:Opus 5.5", "claude-subscription:Fable 5.1", "claude-subscription:Sonnet 5.5（省额度）", "claude-subscription:Opus 4.6", "claude2-subscription:Opus 5.5", "claude2-subscription:Sonnet 5.5", "codex-subscription:GPT-6.2-Sol", "codex2-subscription:GPT-6.2-Sol", "codex-subscription:GPT-6.2-Astra", "codex2-subscription:GPT-6.2-Astra", "glm-5.3", "deepseek-v4-pro"], "default": "next-ke", "options": [{"id": "next-ke", "label": "新柯 · 记忆版", "group": "next_ke"}, {"id": "claude-subscription:Opus 5.5", "label": "Opus 5.5 · 订阅", "group": "claude_1"}, {"id": "claude-subscription:Fable 5.1", "label": "Fable 5.1 · 订阅", "group": "claude_1"}, {"id": "claude-subscription:Sonnet 5.5（省额度）", "label": "Sonnet 5.5（省额度） · 订阅", "group": "claude_1"}, {"id": "claude-subscription:Opus 4.6", "label": "Opus 4.6 · 订阅", "group": "claude_1"}, {"id": "claude2-subscription:Opus 5.5", "label": "Opus 5.5 · 订阅", "group": "claude_2"}, {"id": "claude2-subscription:Sonnet 5.5", "label": "Sonnet 5.5 · 订阅", "group": "claude_2"}, {"id": "codex-subscription:GPT-6.2-Sol", "label": "GPT-6.2-Sol · 1号 · 订阅", "group": "gpt"}, {"id": "codex2-subscription:GPT-6.2-Sol", "label": "GPT-6.2-Sol · 2号 · 订阅", "group": "gpt"}, {"id": "codex-subscription:GPT-6.2-Astra", "label": "GPT-6.2-Astra · 1号 · 订阅", "group": "gpt"}, {"id": "codex2-subscription:GPT-6.2-Astra", "label": "GPT-6.2-Astra · 2号 · 订阅", "group": "gpt"}, {"id": "glm-5.3", "label": "GLM 5.3", "group": "gpt"}, {"id": "deepseek-v4-pro", "label": "V4 Pro", "group": "deepseek"}], "groups": [{"id": "claude_1", "label": "Claude 1", "email": "max@example.com", "plan": "Max"}, {"id": "claude_3", "label": "Claude 3", "email": "pro3@example.com", "plan": "Pro", "configured": false, "available": false, "message": "尚未接入"}, {"id": "claude_2", "label": "Claude 2", "email": "pro2@example.com", "plan": "Pro"}]}"#
             case let p where p.hasSuffix("/api/model-quotas"):

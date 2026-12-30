@@ -132,3 +132,40 @@ final class CamelliaPaletteTests: XCTestCase {
         XCTAssertEqual(CamelliaPalette.white.mistSaturation, 0)
     }
 }
+
+@MainActor final class CamelliaFastEntryTests: XCTestCase {
+    func testRecentRowsKeepLockOrderAndExcludeDreams() async {
+        func entry(_ id: Int, _ kind: String?, _ author: String) -> RemoteDiary {
+            RemoteDiary(id: id, title: "", content: "", author: author, mood: nil,
+                        created_at: "2026-01-01", locked_hidden: id == 2, comments: 0, kind: kind)
+        }
+        let rows = KeDiaryListView.filteredEntries([entry(1,nil,"柯"),entry(4,"dream","柯"),entry(2,nil,"ai"),entry(3,nil,"user")])
+        XCTAssertEqual(rows.map(\.id),[2,1])
+        XCTAssertTrue(KeDiaryListView.isLocked(rows[0]))
+    }
+    func testWarmTableReusesViewAndDiscardsWhenUnauthorized() async throws {
+        let jar = HTTPCookieStorage.shared
+        let url = TableSession.url
+        let test = TableSession()
+        let saved = (jar.cookies(for: url) ?? []).filter { $0.name == "ke_home" }
+        saved.forEach { jar.deleteCookie($0) }
+        defer { saved.forEach { jar.setCookie($0) } }
+        let cookie = try XCTUnwrap(HTTPCookie(properties: [.domain:url.host!, .name:"ke_home", .value:"offline-unit-test", .path:url.path]))
+        jar.setCookie(cookie)
+        defer { jar.deleteCookie(cookie) }
+        // No suspension before invalidating the web view: no live requests.
+        test.prepare()
+        let first = try XCTUnwrap(test.web)
+        test.presented = true
+        test.prepare()
+        test.discardIfIdle()
+        XCTAssertTrue(first === test.web)
+        test.presented = false
+        test.prepare()
+        XCTAssertTrue(first === test.web)
+        jar.deleteCookie(cookie)
+        test.prepare()
+        XCTAssertNil(test.web)
+        XCTAssertFalse(test.authorized)
+    }
+}

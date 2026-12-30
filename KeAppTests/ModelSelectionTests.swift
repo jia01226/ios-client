@@ -2,6 +2,23 @@ import XCTest
 @testable import KeApp
 
 final class ModelSelectionTests: XCTestCase {
+    func testPro4HasIndependentModelsIncludingCachedLegacyOptions() throws {
+        let options = try JSONDecoder().decode([ChatModelOption].self, from: Data("""
+        [{"id":"claude-subscription-opus-5","family":"claude_1"},
+         {"id":"claude-subscription-pro4-opus","family":"claude_1"},
+         {"id":"claude-subscription-pro4-opus-4-6","family":"claude_4","group":"claude_subscription"}]
+        """.utf8))
+        let groups = ChatModelSection.make(options: options)
+        XCTAssertEqual(groups.map(\.id), ["claude_1","claude_4","gpt","deepseek"])
+        XCTAssertEqual(groups[0].options, [options[0]])
+        XCTAssertEqual(groups[1].options, [options[1], options[2]])
+        XCTAssertEqual(ChatModelSection.normalizedGroup("claude-4"), "claude_4")
+        XCTAssertEqual(ChatModelSection.nextAccountID(options[2].id), "claude_4")
+        XCTAssertEqual(ChatModelSection.nextAccountID(options[0].id), "claude_1")
+        XCTAssertEqual(ChatModelSection.nextAccountID("codex2-subscription:gpt"), "gpt_2")
+        XCTAssertNil(ChatModelSection.nextAccountID("deepseek-v4-pro"))
+    }
+
     @MainActor
     func testClaudeRefreshTracksConnectionLossAndRecovery() async {
         let vm = ChatViewModel(monitorConnectivity: false)

@@ -240,7 +240,29 @@ struct ChatTimelineItem: Identifiable, Equatable {
         var previousDayKey: String?
         var previousTime: Date?
 
+        // 旧版每次改写都会另发一张。只折叠聊天时间线里的连续提示；
+        // 日记本、原消息、搜索定位和钉住的卡不动。新的场景单独计。
+        var firstNight: Date?
+        var leftScene = false
         for message in messages {
+            if message.sender == .me, firstNight != nil {
+                if message.sceneMode == "bedroom" {
+                    if leftScene { firstNight = nil }
+                } else {
+                    leftScene = true
+                }
+            }
+            if message.nightCard != nil, message.serverTimeIsValid != false,
+               message.text.hasPrefix("夜里日记 · 刚才那一回") {
+                let age = firstNight.map { message.time.timeIntervalSince($0) }
+                if let age, (0..<3600).contains(age) {
+                    let marked = message.serverID.map { pinnedIDs.contains($0) || quotedIDs.contains($0) } ?? false
+                    if !marked && highlightedMessageID != message.id { continue }
+                } else {
+                    firstNight = message.time
+                    leftScene = false
+                }
+            }
             var newDay = false
             if let dayKey = ChatTimelineDate.dayKey(for: message) {
                 if dayKey != previousDayKey {
@@ -1285,9 +1307,6 @@ final class ChatCollectionTimelineController: UIViewController,
         cell.backgroundColor = .clear
         if Self.isStaticallySized(item) {
             cell.fixedHeight = { [weak self] width in self?.measuredHeight(for: item, width: width) }
-        } else if item.message.nightCard != nil {
-            // 夜里日记卡：高度跟着点评数据变（打开「下回想要」、存了备注），每次都在量尺上按现在的样子量，不记
-            cell.fixedHeight = { [weak self] width in self?.sizerHeight(for: item, width: width) }
         } else {
             cell.onMeasured = { [weak self] width, height in
                 guard let self else { return }
@@ -1299,12 +1318,11 @@ final class ChatCollectionTimelineController: UIViewController,
         return cell
     }
 
-    /// 128：自己会变高的行（工具卡点开详情、夜里日记卡打开「下回想要」）不进量尺，照旧在格子上量
+    /// 夜里卡只显示固定两行摘要；仅工具详情仍会在聊天里展开。
     nonisolated static func isStaticallySized(_ item: ChatTimelineItem) -> Bool {
         switch item.kind {
         case .tool: return false
-        case .message: return item.message.nightCard == nil
-        case .date, .gap, .thinking, .segment: return true
+        case .message, .date, .gap, .thinking, .segment: return true
         }
     }
 
