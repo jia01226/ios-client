@@ -39,6 +39,13 @@ enum MemoryPreviewData {
         }
         if path.hasSuffix("/memory/garden") {
             var rows = flowers
+            if ProcessInfo.processInfo.arguments.contains("-ui-test-library") {
+                rows.append(["id": "fixture-running", "title": "公园跑步", "category": "生活",
+                             "body": "今天在公园跑步了。", "state": "bloom", "author": "ke",
+                             "occurred_at": "2025-05-08", "written_at": "2025-05-08"])
+                rows.append(["id": "fixture-first", "title": "生日", "category": "关系",
+                             "body": "匿名资料。", "state": "bloom", "author": "ke"])
+            }
             if ProcessInfo.processInfo.arguments.contains("-ui-test-memory-empty") {
                 rows = rows.map { var row = $0; row["author"] = "other"; return row }
             }

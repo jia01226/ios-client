@@ -76,7 +76,7 @@ struct CamelliaEvent: Equatable {
     static func shared(_ line: ChatLine) -> (camellia: KeCamelliaStore, moments: MomentsStore) {
         if let stores = all[line.rawValue] { return stores }
         let api = APIClient(baseURL: line.apiBaseURL)
-        let stores = (camellia: KeCamelliaStore(api: api), moments: MomentsStore(api: api, scope: line.rawValue))
+        let stores = (camellia: KeCamelliaStore(api: api, scope: line.rawValue), moments: MomentsStore(api: api, scope: line.rawValue))
         all[line.rawValue] = stores
         return stores
     }
@@ -88,7 +88,15 @@ struct CamelliaEvent: Equatable {
     private let defaults = UserDefaults.standard
     private var loading: Task<Void, Never>?
     private var lastLoad: Date?
-    init(api: APIClient) { self.api = api }
+    private let libraryBin: LibraryBin
+    init(api: APIClient, scope: String = ChatLine.test1.rawValue) {
+        self.api = api
+        libraryBin = LibraryBin(scope: scope)
+    }
+    func invalidateMemory() {
+        latest[.memory] = nil
+        lastLoad = nil
+    }
 
     /// 137：拉一遍放在不跟着页面走的 Task 里：拉到一半切走了也拉完，不会被取消成「什么都没有」。
     /// onlyIfStale（回前台）：5 分钟内四样都拉到过，就不再拉。
@@ -143,7 +151,10 @@ struct CamelliaEvent: Equatable {
         }
         if let page {
             found[.memory] = nil
+            let hidden = try? Set(libraryBin.read())
             for flower in page.flowers where flower.author == "ke" && flower.isDrawable {
+                guard !flower.isFromMenu, !LibraryBin.isPrivate(flower),
+                      hidden?.contains(libraryBin.key(flower.id)) == false else { continue }
                 guard let at = flower.written_at else { continue }
                 if found[.memory].map({ $0.at < at }) ?? true {
                     found[.memory] = CamelliaEvent(entry: .memory, at: at, title: flower.title, excerpt: Self.firstLine(flower.body))
@@ -284,14 +295,17 @@ struct KeSpaceView: View {
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await refresh(onlyIfStale: true) } } }
         .sensoryFeedback(.selection, trigger: step)
         // 塔罗抽完交给柯、抽屉里「去找柯要」：都会回聊天，盖着的页面先收起来
+        .onReceive(NotificationCenter.default.publisher(for: LibraryBin.didChange)) { event in
+            if event.object as? String == line.rawValue { store.invalidateMemory() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .tarotReadingRequest)) { _ in open = nil }
         .fullScreenCover(item: $open) { entry in
             destination(entry).environmentObject(theme)
                 .swipeBackToClose { open = nil }
                 // 朋友圈跟着手机系统（像微信），别的页面跟 App 的昼夜
-                // 136：记忆星河、塔罗是黑夜空和深色桌布，顶上的时间电量要白字
+                // 塔罗用深色桌布，记忆目录跟随 App 的昼夜
                 .preferredColorScheme(entry == .moments ? (UIScreen.main.traitCollection.userInterfaceStyle == .dark ? .dark : .light)
-                                      : (entry == .memory || entry == .tarot) ? .dark : (theme.skin == .night ? .dark : .light))
+                                      : entry == .tarot ? .dark : (theme.skin == .night ? .dark : .light))
         }
     }
 
