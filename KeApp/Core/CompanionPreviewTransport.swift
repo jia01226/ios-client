@@ -41,6 +41,13 @@ final class CompanionPreviewTransport: URLProtocol {
 
     override func startLoading() {
         let path = request.url?.path ?? ""
+        if KeMotionLab.isolated, let image = KeMotionLab.photo(path) {
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": image.1])!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: image.0)
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
         if path.hasSuffix("/uploads/companion-preview.png"), let data = Self.previewPhoto.pngData() {
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type":"image/png"])!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -48,7 +55,7 @@ final class CompanionPreviewTransport: URLProtocol {
             client?.urlProtocolDidFinishLoading(self)
             return
         }
-        if path.contains("/tarot/cards/"), let file = path.split(separator: "/").last,
+        if !KeMotionLab.isolated, path.contains("/tarot/cards/"), let file = path.split(separator: "/").last,
            let real = URL(string: "https://jiagude.love/ke-test1/tarot/cards/\(file)") {
             // 牌面是公版原画，验收时从测试1 取真图；只这一类请求出网。
             let session = URLSession(configuration: .ephemeral)

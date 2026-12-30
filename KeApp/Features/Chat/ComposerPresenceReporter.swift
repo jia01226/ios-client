@@ -208,7 +208,7 @@ extension ComposerPresenceReporter {
 #if DEBUG
         // UI 测试的假数据、预览模式一律不碰网络
         let process = ProcessInfo.processInfo
-        if process.arguments.contains(where: { $0.hasPrefix("-ui-test") || $0.hasPrefix("-preview") })
+        if KeMotionLab.isolated || process.arguments.contains(where: { $0.hasPrefix("-ui-test") || $0.hasPrefix("-preview") })
             || process.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1" {
             return ComposerPresenceReporter { _ in }
         }

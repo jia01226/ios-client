@@ -24,6 +24,9 @@ final class ThinkingInteractionTests: XCTestCase {
         attachScreenshot(named: "01-thinking-collapsed")
 
         open.tap()
+        let fold = app.buttons["inline-thought"]
+        XCTAssertTrue(fold.waitForExistence(timeout: 3))
+        fold.tap()
         let sheet = app.descendants(matching: .any)["thinking-sheet"]
         XCTAssertTrue(sheet.waitForExistence(timeout: 2))
         let body = app.staticTexts[
@@ -176,6 +179,9 @@ final class ThinkingInteractionTests: XCTestCase {
         let originalY = open.frame.minY
 
         open.tap()
+        let fold = app.buttons["inline-thought"]
+        XCTAssertTrue(fold.waitForExistence(timeout: 3))
+        fold.tap()
         let sheet = app.descendants(matching: .any)["thinking-sheet"]
         XCTAssertTrue(sheet.waitForExistence(timeout: 2))
         let sampledY = sampleVerticalPositions(of: sheet, duration: 1.1)
@@ -193,6 +199,9 @@ final class ThinkingInteractionTests: XCTestCase {
         XCTAssertTrue(open.waitForExistence(timeout: 5))
         let originalY = open.frame.minY
         open.tap()
+        let fold = app.buttons["inline-thought"]
+        XCTAssertTrue(fold.waitForExistence(timeout: 3))
+        fold.tap()
 
         let sheet = app.descendants(matching: .any)["thinking-sheet"]
         XCTAssertTrue(sheet.waitForExistence(timeout: 2))
@@ -338,6 +347,9 @@ final class ThinkingInteractionTests: XCTestCase {
         let open = app.buttons["查看思考"]
         XCTAssertTrue(open.waitForExistence(timeout: 5))
         open.tap()
+        let fold = app.buttons["inline-thought"]
+        XCTAssertTrue(fold.waitForExistence(timeout: 3))
+        fold.tap()
         let sheet = app.descendants(matching: .any)["thinking-sheet"]
         XCTAssertTrue(sheet.waitForExistence(timeout: 2))
         app.buttons["完成"].tap()

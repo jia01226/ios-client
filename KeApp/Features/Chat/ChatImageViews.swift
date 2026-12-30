@@ -124,6 +124,9 @@ struct ChatImageTile: View {
     let width: CGFloat
     let height: CGFloat
     var fit = false
+    var revealNew = false
+    @State private var developing: String?
+    @Environment(\.accessibilityReduceMotion) private var reduced
     var onLoaded: ((CGFloat) -> Void)?
     /// 记着是哪张图的：格子被别的消息复用时不会先露出上一张
     @State private var loaded: (url: String, image: UIImage)?
@@ -134,6 +137,11 @@ struct ChatImageTile: View {
         ZStack {
             if let shown = loaded?.url == attachment.url ? loaded?.image : ChatImageCache.shared.thumb(attachment.url, Self.pixels) {
                 Image(uiImage: shown).resizable().aspectRatio(contentMode: fit ? .fit : .fill)
+                if !reduced, developing == attachment.url {
+                    PhotoVeil(image: shown)
+                        .frame(width: width, height: height)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
             } else if didFail {
                 Color.primary.opacity(0.06)
                 Image(systemName: "photo.badge.exclamationmark").font(theme.font.attachmentIcon)
@@ -151,9 +159,16 @@ struct ChatImageTile: View {
             let url = attachment.url
             if loaded?.url == url { return }
             do {
+                let first = ChatImageCache.shared.thumb(url, Self.pixels) == nil
                 let (image, ratio) = try await ChatImageCache.shared.load(url, maxPixel: Self.pixels)
+                try Task.checkCancellation()
+                developing = first && revealNew && !reduced ? url : nil
                 loaded = (url, image)
                 onLoaded?(ratio)
+                if developing == url {
+                    try await Task.sleep(for: .milliseconds(1600))
+                    developing = nil
+                }
             } catch is CancellationError {
             } catch let error as URLError where error.code == .cancelled {
             } catch {
@@ -171,6 +186,7 @@ struct ChatImageGroup: View {
     @EnvironmentObject private var theme: Theme
     let attachments: [ChatAttachment]
     let trailing: Bool
+    var revealNew = false
     var onTap: (Int) -> Void
     @State private var loadedAspect: (url: String, value: CGFloat)?
 
@@ -187,6 +203,7 @@ struct ChatImageGroup: View {
                 ChatImageTile(attachment: item,
                               width: ChatImageMetrics.width(for: aspect),
                               height: ChatImageMetrics.height,
+                              revealNew: revealNew,
                               onLoaded: { loadedAspect = (item.url, $0) })
                 }
                 .buttonStyle(.plain)
@@ -196,7 +213,7 @@ struct ChatImageGroup: View {
                 LazyVGrid(columns: columns, alignment: trailing ? .trailing : .leading, spacing: ChatImageMetrics.gap) {
                     ForEach(Array(attachments.enumerated()), id: \.offset) { index, item in
                         Button { onTap(index) } label: {
-                            ChatImageTile(attachment: item, width: ChatImageMetrics.tile, height: ChatImageMetrics.tile)
+                            ChatImageTile(attachment: item, width: ChatImageMetrics.tile, height: ChatImageMetrics.tile, revealNew: revealNew)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("打开第 \(index + 1) 张图片")

@@ -893,3 +893,11 @@ enum ImpressionStyle {
     static let gap: CGFloat = 12
     static let leading: CGFloat = 8
 }
+
+// 仅限通话光球与照片显影的折射色，不替换壁纸、气泡和用户选择的强调色。
+enum CallPearl {
+    static let blue = Color(hex: 0x9CE4FE)
+    static let violet = Color(hex: 0xB39FE8)
+    static let pink = Color(hex: 0xFFB2D2)
+    static let rose = Color(hex: 0xB27DA0)
+}

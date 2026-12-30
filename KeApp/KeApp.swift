@@ -63,6 +63,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
 #if DEBUG
+        if KeMotionLab.isolated {
+            if ProcessInfo.processInfo.arguments.contains("-ui-test-reduce-motion") {
+                UIView.setAnimationsEnabled(false)
+            }
+            return true // 独立模拟器验证不注册 APNs、手表、定位或到家提醒
+        }
         if ProcessInfo.processInfo.arguments.contains("-ui-test-reduce-motion") {
             // System keyboard/glass animations can prevent XCUITest from reaching idle.
             // Only this explicit accessibility fixture disables UIKit animations.

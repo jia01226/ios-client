@@ -194,6 +194,7 @@ final class ChatViewModel: ObservableObject {
         case replyFailure
         case tarotCards
         case nightCard
+        case motionLab
     }
 
     private var uiTestFixture: UITestFixture?
@@ -237,7 +238,14 @@ final class ChatViewModel: ObservableObject {
 #endif
 #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
-        if arguments.contains("-ui-test-night-card") {
+        if KeMotionLab.enabled {
+            uiTestFixture = .motionLab
+            sessionID = 1
+            selectedModel = "next-ke"
+            messages = KeMotionLab.messages
+            hasMoreHistory = false
+            phase = .ready
+        } else if arguments.contains("-ui-test-night-card") {
             // 128：平的气泡 + 「夜里日记」卡（假的夜里数据，不连服务器）
             uiTestFixture = .nightCard
             phase = .ready
@@ -660,6 +668,12 @@ final class ChatViewModel: ObservableObject {
 #if DEBUG
     private func runUITestThinkingStream() async {
         let messageID = "ui-test-streaming-assistant"
+        // 首次启动和系统权限框可能比整段假流还久。等测试点开才逐段送，确实覆盖「正在想」分支。
+        for _ in 0..<300 {
+            if liveThinkingMessageID == messageID { break }
+            do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+        }
+        guard liveThinkingMessageID == messageID else { return }
         let chunks = [
             "她这句等得很轻，",
             "越轻越像是在怕我没听见。",
@@ -1035,6 +1049,9 @@ final class ChatViewModel: ObservableObject {
     func send(_ text: String, reduceMotion: Bool = false, includePendingAttachments: Bool = true,
               shownAttachments: [ChatAttachment] = [], clientID presetClientID: String? = nil) async {
         guard let sessionID, !isRefreshingClaude, !isClearingWindow else { return }
+#if DEBUG
+        if uiTestFixture == .motionLab && isSending { return }
+#endif
         let attachments = includePendingAttachments ? pendingAttachments : []
         guard !text.isEmpty || !attachments.isEmpty else { return }
         // 12-23 她发语音条：录音先按这个 clientID 存进本机，气泡才认得出是语音
@@ -1189,6 +1206,29 @@ final class ChatViewModel: ObservableObject {
         )
 
 #if DEBUG
+        if uiTestFixture == .motionLab {
+            // 复用真实发送、消息插入和收尾；只用本机事件替换网络回复。
+            updateMessage(id: userLocalID) { $0.deliveryState = .sent }
+            let drawing = isDrawingReply
+            try? await Task.sleep(for: .milliseconds(drawing ? 950 : 760))
+            guard replyOwner == owner else { return }
+            updateMessage(id: assistantLocalID) {
+                $0.isStreaming = false
+                $0.deliveryState = .sent
+                $0.how = TurnHow(localSeconds: drawing ? 3 : 2, toolRuns: [])
+                if drawing {
+                    $0.text = "今晚的星星，给你留了一片。"
+                    $0.attachments = [KeMotionLab.stars]
+                } else {
+                    $0.text = "好。往我这边坐一点，肩膀借你。"
+                    $0.thoughtNote = "她这么一问，我已经开始给她挪位置了。"
+                }
+            }
+            isSending = false
+            streamRevision += 1
+            finishReplyTask(owner)
+            return
+        }
         if uiTestFixture == .sendStability {
             await runUITestSendStream(messageID: assistantLocalID)
             finishReplyTask(owner)

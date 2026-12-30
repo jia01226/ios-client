@@ -27,8 +27,8 @@ struct KeModelPage: View {
         let v = store.settings?.nextModel ?? ""
         return v.isEmpty ? Self.nextDefaultModel : v
     }
-    private func isPicked(_ id: String) -> Bool { nextKe ? nextPicked == id : vm.selectedModel == id }
-    private func pick(_ id: String) {
+    func isPicked(_ id: String) -> Bool { nextKe ? nextPicked == id : vm.selectedModel == id }
+    func pick(_ id: String) {
         if nextKe {
             store.change(\.nextModel, to: id, key: "next_model", wire: id)
         } else {
@@ -82,7 +82,7 @@ struct KeModelPage: View {
     }
 
     /// 一个号一组。GPT 两个号、GLM 原来混在一个「GPT」里，这里按型号前缀拆开。
-    private var accounts: [KeModelAccount] {
+    var accounts: [KeModelAccount] {
         var result: [KeModelAccount] = []
         for section in sections where section.id != "next_ke" && !(["gpt_1", "gpt_2"].contains(section.id) && section.options.isEmpty) {
             if section.id == "gpt" {

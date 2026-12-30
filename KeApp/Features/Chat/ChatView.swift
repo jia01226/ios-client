@@ -62,6 +62,11 @@ struct ChatView: View {
     @State private var showingDeleteConfirmation = false
     @State private var highlightedMessageID: String?
     @State private var presentedThinkingMessageID: String?
+    @State private var expandedThought: String?
+    @State private var quickModels = false
+    @State private var editTarget: ChatDraftEdit?
+    @State private var lastEdit: ChatDraftEdit.Undo?
+    @State private var editChoice = 0
     /// 136：点开的图（一整组，能左右翻）；格子里点图交到 ChatImageRouter
     @ObservedObject private var imageRouter = ChatImageRouter.shared
     @State private var expandedModelGroups: Set<String> = []
@@ -131,10 +136,17 @@ struct ChatView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
-            if case .ready = vm.phase { ChatWallpaperBackground(store: wallpaperStore) }
+            if case .ready = vm.phase {
+                if theme.skin != .night && !theme.isBedroom && wallpaperStore.background != .photo {
+                    Color.clear.overlay { Image("ChatAtmosphere").resizable().scaledToFill().opacity(0.66) }
+                        .clipped().ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+                }
+                ChatWallpaperBackground(store: wallpaperStore)
+            }
         }
 #if DEBUG
         .overlay(alignment: .topTrailing) { ChatRecoveryUITestTimingProbe() }
+        .task { if KeMotionLab.reel { try? await playMotionReel() } }
 #endif
         .animation(.easeInOut(duration: 0.6), value: theme.isBedroom)
         .task(id: externalSendTaskID) {
@@ -262,6 +274,7 @@ struct ChatView: View {
                 messageList
 
                 floatingChrome
+                if quickModels { quickModelMenu }
 
                 if settingsOpen {
                     settingsDrawer
@@ -481,6 +494,25 @@ struct ChatView: View {
     // MARK: 126 浮栏
 
     /// 顶上：标题胶囊 + 提示条；底下：附件面板、待发附件、输入胶囊。中间空着，点和划都落到记录上。
+    private func closeQuickModels() {
+        withAnimation(ChatMotion.spring(reduceMotion)) { quickModels = false }
+    }
+
+    private var quickModelMenu: some View {
+        ZStack(alignment: .top) {
+            KeColor.ink.opacity(0.08).ignoresSafeArea()
+                .onTapGesture { closeQuickModels() }
+                .transition(.opacity)
+            QuickModelPanel(vm: vm, store: keWindow, dismiss: closeQuickModels) {
+                closeQuickModels()
+                withAnimation(KeDrawerMotion.animation(reduceMotion: reduceMotion)) { showKeDrawer(page: .model) }
+            }
+            .transition(ChatMotion.pop(reduceMotion, from: .top))
+            .padding(.top, theme.metric.chromeHeaderHeight + 16)
+        }
+        .accessibilityAction(.escape) { closeQuickModels() }
+    }
+
     private var floatingChrome: some View {
         VStack(spacing: 0) {
             VStack(spacing: theme.metric.gapS) {
@@ -517,10 +549,30 @@ struct ChatView: View {
 
             Spacer(minLength: 0)
 
-            if showsScrollToLatest && !attachmentsOpen {
+            if showsScrollToLatest && !attachmentsOpen && editTarget == nil {
                 scrollToLatestButton
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.bottom, theme.metric.gapS)
+            }
+            if editTarget != nil && !attachmentsOpen {
+                DraftChoiceBar(choice: $editChoice, apply: applyEdit, close: { editTarget = nil })
+                    .transition(ChatMotion.pop(reduceMotion, from: .bottom))
+                    // iOS 选择菜单仍保留剪切、拷贝。选区浮条向上错开一行，不和系统抢点击。
+                    .padding(.bottom, inputFocused ? 80 : 8)
+            } else if let undo = lastEdit, undo.after == draft && !attachmentsOpen {
+                Button {
+                    draft = undo.before
+                    lastEdit = nil
+                } label: {
+                    Label("撤销", systemImage: "arrow.uturn.backward")
+                        .font(KeFont.body(14)).padding(.horizontal, 16).frame(height: 40)
+                        .background(.regularMaterial, in: Capsule())
+                }
+                .buttonStyle(.plain).foregroundStyle(theme.chatTextPrimary)
+                .accessibilityIdentifier("motion-undo")
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.horizontal, 16).padding(.bottom, 8)
+                .transition(ChatMotion.pop(reduceMotion, from: .bottomTrailing))
             }
             if attachmentsOpen {
                 attachmentTray
@@ -530,6 +582,8 @@ struct ChatView: View {
                 .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).minY }) { composerTopEdge = $0 }
         }
         // 底栏在的时候站在底栏上面；键盘起来底栏收起，就贴着键盘上沿
+        .animation(ChatMotion.spring(reduceMotion), value: editTarget != nil)
+        .animation(ChatMotion.spring(reduceMotion), value: lastEdit != nil)
         .padding(.bottom, dockInset > 0 ? dockInset : theme.metric.chromeGap)
         .animation(
             reduceMotion
@@ -566,6 +620,7 @@ struct ChatView: View {
             }
         } else {
             KeGlass(shape: shape, minPaper: 0.2, native: true)
+                .shadow(color: theme.chatTextSecondary.opacity(0.08), radius: 10, y: 4)
         }
     }
 
@@ -625,7 +680,11 @@ struct ChatView: View {
                         .transition(.opacity)
                 }
             } else {
+#if DEBUG
+                let status = KeMotionLab.enabled ? "离线测试" : (vm.isShowingCachedMessages ? "离线记录" : "在线")
+#else
                 let status = vm.isShowingCachedMessages ? "离线记录" : "在线"
+#endif
                 Text(showsSwitcher ? "\(line.title) · \(status)" : status)
                     .font(theme.font.chatStatus)
                     .foregroundStyle(theme.chatTextSecondary)
@@ -635,6 +694,7 @@ struct ChatView: View {
     }
 
     @State private var sendBounce = 0
+    @State private var sendingPulse = false
 
     private var header: some View {
         ZStack {
@@ -660,9 +720,19 @@ struct ChatView: View {
                     .accessibilityLabel("切换柯的聊天窗口，当前\(line.title)")
                     .accessibilityIdentifier("chat-line-switcher-\(line.rawValue)")
                 } else {
-                    headerTitle(showsSwitcher: false)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityIdentifier("chat-header-\(line.rawValue)")
+                    Button {
+                        inputFocused = false
+                        attachmentsOpen = false
+                        editTarget = nil
+                        withAnimation(ChatMotion.spring(reduceMotion)) { quickModels = true }
+                    } label: {
+                        headerTitle(showsSwitcher: false)
+                            .frame(minWidth: 88, minHeight: theme.metric.touchTarget)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("切换模型")
+                    .accessibilityIdentifier("chat-header-\(line.rawValue)")
                 }
             }
             // 112：设置都收进往左划出来的抽屉；读屏时在标题上也能打开。
@@ -752,6 +822,7 @@ struct ChatView: View {
     }
 
     private func showKeDrawer(page: KeSettingsTab) {
+        quickModels = false
         keDrawerPage = page
         keDrawerOpen = true
         attachmentsOpen = false
@@ -821,6 +892,7 @@ struct ChatView: View {
                         // 121：减弱动态效果时柯的几个气泡一起出来，不一个个冒
                         revealCounts: reduceMotion ? nil : vm.segmentRevealCounts,
                         voiceMode: voiceBubbles,
+                        expandedThought: expandedThought,
                         visibleSegmentCount: { reduceMotion ? nil : vm.visibleSegmentCount(for: $0) }
                     ),
                     streamRevision: vm.streamRevision,
@@ -830,13 +902,19 @@ struct ChatView: View {
                     inputFocused: inputFocused,
                     highlightedMessageID: highlightedMessageID,
                     scrollToLatestRequest: scrollToLatestRequest,
-                    onThinkingOpen: { messageID in
+                    onThinkingOpen: { action in
                         inputFocused = false
                         attachmentsOpen = false
-                        presentedThinkingMessageID = messageID
+                        switch action {
+                        case .toggle(let id):
+                            expandedThought = expandedThought == id ? nil : id
+                        case .details(let messageID):
+                            expandedThought = nil
+                            presentedThinkingMessageID = messageID
 #if DEBUG
-                        vm.didOpenThinkingForUITest(messageID: messageID)
+                            vm.didOpenThinkingForUITest(messageID: messageID)
 #endif
+                        }
                     },
                     onAttachmentTap: { attachment in
                         // 120：日记卡的「附件」是那一篇日记，不是图片
@@ -885,6 +963,17 @@ struct ChatView: View {
                     nightStore: nightStore
                 )
                 .equatable()
+                .mask {
+                    GeometryReader { frame in
+                        let edge = max(0, chromeTopEdge - frame.frame(in: .global).minY)
+                        VStack(spacing: 0) {
+                            Color.clear.frame(height: max(0, edge - 20))
+                            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                                .frame(height: 32)
+                            Color.black
+                        }
+                    }
+                }
                 // 126：时间线铺满整屏（上到状态栏、下到屏幕底），浮栏盖在上面；
                 // 上下留白由时间线按自己在窗口里的位置和这两条边算（键盘起来时它只到键盘上沿，和以前一样）
                 .ignoresSafeArea(.container, edges: [.top, .bottom])
@@ -950,26 +1039,84 @@ struct ChatView: View {
         .padding(.horizontal, theme.metric.chromeComposerInset)
     }
 
+    @ViewBuilder
+    private var composerText: some View {
+        if #available(iOS 18.0, *) {
+            SelectionComposer(draft: $draft) { selected in
+                if let selected {
+                    editChoice = 0
+                    editTarget = selected
+                } else if inputFocused {
+                    editTarget = nil
+                }
+            }
+        } else {
+            TextField("和柯说点什么…", text: $draft,
+                      prompt: Text("和柯说点什么…").foregroundColor(theme.chatTextSecondary), axis: .vertical)
+        }
+    }
+
+    private func applyEdit(_ index: Int) {
+        guard let snapshot = editTarget else { return }
+        editChoice = index
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(reduceMotion ? 40 : 280))
+            guard editTarget == snapshot, editChoice == index, draft == snapshot.text else { return }
+            if let result = snapshot.applying(index, to: draft) {
+                lastEdit = result
+                draft = result.after
+                editTarget = nil
+            } else {
+                editNotice = true
+            }
+        }
+    }
+
+    private func toggleAttachments() {
+        inputFocused = false
+        editTarget = nil
+        withAnimation(ChatMotion.spring(reduceMotion)) { attachmentsOpen.toggle() }
+    }
+
+    private func editDraft() {
+        withAnimation(ChatMotion.spring(reduceMotion)) {
+            attachmentsOpen = false
+#if DEBUG
+            if KeMotionLab.enabled && trimmedDraft.isEmpty { draft = "我今天真的特别特别想你。" }
+#endif
+            if !trimmedDraft.isEmpty {
+                editChoice = 0
+                editTarget = ChatDraftEdit(draft)
+            } else { inputFocused = true }
+        }
+    }
+
+    private func preparePicture() {
+        withAnimation(ChatMotion.spring(reduceMotion)) { attachmentsOpen = false }
+        if trimmedDraft.isEmpty {
+            draft = "给我画一张星空吧。"
+        } else if !draft.hasPrefix("帮我画一张") {
+            draft = "帮我画一张：" + draft
+        }
+        inputFocused = true
+    }
+
+    @State private var editNotice = false
     private var composerRow: some View {
         HStack(spacing: theme.metric.gapS) {
-            Button {
-                inputFocused = false
-                if reduceMotion {
-                    attachmentsOpen.toggle()
-                } else {
-                    withAnimation(.easeOut(duration: 0.18)) {
-                        attachmentsOpen.toggle()
-                    }
-                }
-            } label: {
-                Image(systemName: attachmentsOpen ? "xmark" : "plus")
+            Button(action: toggleAttachments) {
+                Image(systemName: "plus")
+                    .rotationEffect(.degrees(attachmentsOpen ? 45 : 0))
+                    .animation(reduceMotion ? nil : ChatMotion.spring(false), value: attachmentsOpen)
                     .font(theme.font.composerIcon)
                     .frame(width: theme.metric.touchTarget, height: theme.metric.touchTarget)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .foregroundStyle(theme.chatTextPrimary)
                 .modifier(ChatLegibility())
             .accessibilityLabel(attachmentsOpen ? "关闭附件" : "打开附件")
+            .accessibilityIdentifier("motion-plus")
 
             if voicePhase != .idle {
                 Text(voicePhase.hint)
@@ -980,8 +1127,7 @@ struct ChatView: View {
                     .padding(.vertical, 11)
                     .accessibilityIdentifier("voice-note-hint")
             } else {
-            TextField("和柯说点什么…", text: $draft,
-                      prompt: Text("和柯说点什么…").foregroundColor(theme.chatTextSecondary), axis: .vertical)
+            composerText
                 .accessibilityIdentifier("chat-composer")
                 .lineLimit(1...5)
                 .font(theme.font.body)
@@ -992,8 +1138,13 @@ struct ChatView: View {
                 .padding(.vertical, 11)
                 // 121：打字、删字、粘贴都算；只把字数交出去
                 .onChange(of: draft) { _, text in
+                    if editTarget?.text != text { editTarget = nil }
+                    if lastEdit?.after != text { lastEdit = nil }
                     presence.textChanged(text)
                     // 137：随打随存，App 在后台被系统关掉，回来字还在
+#if DEBUG
+                    if KeMotionLab.enabled { return }
+#endif
                     ChatDraftStore.save(text, for: line)
                 }
             }
@@ -1021,8 +1172,21 @@ struct ChatView: View {
             .opacity(!canSend || vm.isUploading ? 0.45 : 1)
             .accessibilityLabel("发送消息")
             .accessibilityIdentifier("send-message")
+            .transition(ChatMotion.pop(reduceMotion, from: .center))
             }
         }
+        .animation(ChatMotion.spring(reduceMotion), value: showsVoiceNoteButton)
+        .scaleEffect(sendingPulse && !reduceMotion ? 0.97 : 1, anchor: .trailing)
+        .animation(reduceMotion ? nil : .spring(response: 0.19, dampingFraction: 0.68), value: sendingPulse)
+        .task(id: sendBounce) {
+            guard sendBounce > 0 && !reduceMotion else { return }
+            sendingPulse = true
+            try? await Task.sleep(for: .milliseconds(115))
+            sendingPulse = false
+        }
+        .alert("这段先保留原话", isPresented: $editNotice) {
+            Button("好", role: .cancel) { }
+        } message: { Text("本地没有合适的改法。可以换一句，或选更短的一段。") }
     }
 
     /// 输入框空着、没挂附件的时候，发送键换成麦克风
@@ -1045,6 +1209,9 @@ struct ChatView: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { _ in
+#if DEBUG
+                        if KeMotionLab.isolated { showingCallPlaceholder = true; return }
+#endif
                         guard voicePhase == .idle else { return }
                         voicePhase = .recording
                         inputFocused = false
@@ -1156,6 +1323,17 @@ struct ChatView: View {
                 .accessibilityIdentifier("attachment-locked-diary")
             }
 
+            HStack(spacing: theme.metric.gapM) {
+                Button(action: preparePicture) {
+                    Label("画一张", systemImage: "photo.on.rectangle.angled")
+                        .frame(maxWidth: .infinity, minHeight: theme.metric.touchTarget)
+                }.accessibilityIdentifier("motion-paint")
+                Button(action: editDraft) {
+                    Label("帮我润色", systemImage: "wand.and.stars")
+                        .frame(maxWidth: .infinity, minHeight: theme.metric.touchTarget)
+                }.accessibilityIdentifier("motion-edit")
+            }
+            .buttonStyle(.plain).font(theme.font.body).foregroundStyle(theme.chatTextPrimary)
             if recentPhotos.isLoading {
                 settingsProgress("正在读取最近照片…")
             } else if recentPhotos.permissionDenied {
@@ -1201,15 +1379,19 @@ struct ChatView: View {
         .background(
             // 126：和输入胶囊同一种玻璃（压一层纸色，盖在记录上也看得清）
             chromeSurface(radius: theme.metric.radiusAttachmentTray)
+                .overlay {
+                    theme.color.bg.opacity(0.72)
+                        .clipShape(RoundedRectangle(cornerRadius: theme.metric.radiusAttachmentTray))
+                }
                 .accessibilityElement()
                 .accessibilityIdentifier("attachment-tray")
         )
         .padding(.horizontal, theme.metric.pagePadding)
         .fixedSize(horizontal: false, vertical: true)
-        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .transition(ChatMotion.pop(reduceMotion))
         .task {
 #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("-ui-test-attachment-overlay") {
+            if KeMotionLab.isolated || ProcessInfo.processInfo.arguments.contains("-ui-test-attachment-overlay") {
                 return
             }
 #endif
@@ -2295,6 +2477,9 @@ struct ChatView: View {
     private func restoreSavedDraft() {
         guard !didRestoreDraft else { return }
         didRestoreDraft = true
+#if DEBUG
+        if KeMotionLab.enabled { return }
+#endif
         let saved = ChatDraftStore.load(line)
         guard draft.isEmpty, !saved.isEmpty else { return }
         presence.adoptRestoredDraft(saved)
@@ -2317,9 +2502,15 @@ struct ChatView: View {
     }
 
     private func send() {
-        sendBounce &+= 1
         let text = trimmedDraft
         guard canSend, !vm.isUploading, !vm.isRefreshingClaude else { return }
+#if DEBUG
+        if KeMotionLab.enabled && vm.isSending { return }
+#endif
+        editTarget = nil
+        lastEdit = nil
+        attachmentsOpen = false
+        sendBounce &+= 1
         // 121：发出去这份草稿就结束了，什么都不报；随后清空输入框那一下在它看来是空→空
         presence.didSend()
         draft = ""
@@ -2442,3 +2633,50 @@ enum VoiceNotePhase: Equatable {
         }
     }
 }
+
+#if DEBUG
+// 只为独立模拟器录屏。复用输入框、发送方法、时间线、模型选择、挂断；没有另一套 UI。
+extension ChatView {
+    @MainActor private func playMotionReel() async throws {
+        func pause(_ ms: Int) async throws { try await Task.sleep(for: .milliseconds(ms)) }
+        func type(_ string: String) async throws {
+            draft = ""
+            for ch in string {
+                draft.append(ch)
+                try await pause(72)
+            }
+        }
+        try await pause(2200)
+        toggleAttachments()
+        try await pause(1250)
+        toggleAttachments()
+        try await pause(380)
+        try await type("那你陪我看一会儿，好不好？")
+        try await pause(450)
+        send()
+        try await pause(1840)
+        expandedThought = vm.messages.last?.id
+        try await pause(2350)
+        expandedThought = nil
+        try await pause(570)
+        withAnimation(ChatMotion.spring(reduceMotion)) { quickModels = true }
+        try await pause(2850)
+        if quickModels { closeQuickModels() }
+        try await type("我今天真的特别特别想你。")
+        try await pause(440)
+        editDraft()
+        try await pause(1120)
+        applyEdit(2)
+        try await pause(1840)
+        if let undo = lastEdit { draft = undo.before; lastEdit = nil }
+        try await pause(650)
+        draft = ""
+        try await pause(320)
+        try await type("再给我画一张吧，这次想看星星。")
+        try await pause(300)
+        send()
+        try await pause(3880)
+        showingCallPlaceholder = true
+    }
+}
+#endif

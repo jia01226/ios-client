@@ -7,6 +7,7 @@ extension Notification.Name {
 }
 
 struct ThinkingTimelineRow: View {
+    var expanded = false
     @EnvironmentObject private var theme: Theme
     /// 12-04：「 · 2 步 · 想了 14 秒」，没有就空
     var detail: String = ""
@@ -45,7 +46,7 @@ struct ThinkingTimelineRow: View {
                             .accessibilityIdentifier("thinking-cache-usage")
                     }
                 }
-                Image(systemName: "chevron.up")
+                Image(systemName: expanded ? "chevron.up" : "chevron.down")
                     .font(theme.font.thinkingChevron)
             }
             .font(theme.font.thinking)
@@ -59,7 +60,7 @@ struct ThinkingTimelineRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("查看思考" + detail.replacingOccurrences(of: " · ", with: "，") + (cacheSummary.map { "，缓存：\($0)" } ?? ""))
+        .accessibilityLabel((expanded ? "收起思考" : "查看思考") + detail.replacingOccurrences(of: " · ", with: "，") + (cacheSummary.map { "，缓存：\($0)" } ?? ""))
         .padding(.leading, theme.metric.thinkingLineGap + theme.metric.thinkingLineWidth)
         .overlay(alignment: .bottomLeading) {
             Rectangle()
@@ -860,7 +861,8 @@ struct MessageRow: View {
         ) {
             if showsImages {
                 let images = imageAttachments
-                ChatImageGroup(attachments: images, trailing: message.sender == .me) { index in
+                ChatImageGroup(attachments: images, trailing: message.sender == .me,
+                               revealNew: message.sender == .ke && abs(message.time.timeIntervalSinceNow) < 60) { index in
                     ChatImageRouter.shared.open(images, at: index)
                 }
             }

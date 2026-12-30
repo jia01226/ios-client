@@ -38,6 +38,9 @@ final class KeCallEngine: NSObject, ObservableObject {
 
     func pickUp() async {
         startedAt = .now
+#if DEBUG
+        if KeMotionLab.isolated { return }
+#endif
         guard await Self.allowed() else {
             phase = .problem("要先在「设置 › 柯」里打开麦克风")
             return
@@ -54,6 +57,9 @@ final class KeCallEngine: NSObject, ObservableObject {
 
     func hangUp() {
         turn?.cancel()
+#if DEBUG
+        if KeMotionLab.isolated { phase = .idle; return }
+#endif
         stopEars()
         player?.stop()
         synth.stopSpeaking(at: .immediate)
@@ -65,6 +71,14 @@ final class KeCallEngine: NSObject, ObservableObject {
 
     func beginTalking() {
         guard phase != .waiting, phase != .listening else { return }
+#if DEBUG
+        if KeMotionLab.isolated {
+            turn?.cancel()
+            heard = ""
+            phase = .listening
+            return
+        }
+#endif
         // 她一开口，柯这句就让给她
         player?.stop()
         synth.stopSpeaking(at: .immediate)
@@ -81,6 +95,21 @@ final class KeCallEngine: NSObject, ObservableObject {
 
     func endTalking() {
         guard phase == .listening else { return }
+#if DEBUG
+        if KeMotionLab.isolated {
+            phase = .waiting
+            turn = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(850))
+                guard !Task.isCancelled else { return }
+                self?.keLine = "我在。你慢慢说。"
+                self?.phase = .speaking
+                try? await Task.sleep(for: .milliseconds(1650))
+                guard !Task.isCancelled else { return }
+                self?.phase = .idle
+            }
+            return
+        }
+#endif
         guard let take = ears.stop() else {
             phase = .idle   // 太短，当没说
             return
@@ -201,6 +230,7 @@ struct KeCallView: View {
     @StateObject private var call: KeCallEngine
     @Environment(\.dismiss) private var dismiss
     @AppStorage(CamelliaPalette.storageKey) private var savedPalette = CamelliaPalette.defaultPalette.rawValue
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var pressing = false
 
     init(vm: ChatViewModel, api: APIClient) {
@@ -221,20 +251,22 @@ struct KeCallView: View {
                         .foregroundStyle(Ink.secondary)
                 }
             }
-            .padding(.top, 48)
+            .padding(.top, 32)
 
-            Spacer()
-
+            Spacer(minLength: 0)
+            CallLight(phase: call.phase)
+                .frame(maxWidth: 288, maxHeight: 320)
             Text(caption)
                 .font(Ink.song(18))
                 .foregroundStyle(captionIsKe ? Ink.primary : Ink.secondary)
                 .multilineTextAlignment(.center)
+                .lineLimit(4).minimumScaleFactor(0.82)
                 .lineSpacing(6)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 32)
                 .animation(.easeOut(duration: 0.2), value: caption)
 
-            Spacer()
+            Spacer(minLength: 0)
 
             talkButton
 
@@ -249,11 +281,37 @@ struct KeCallView: View {
                     .background(Circle().fill(Ink.accent))
             }
             .accessibilityLabel("挂断")
-            .padding(.bottom, 40)
+#if DEBUG
+            if KeMotionLab.isolated {
+                Text("通话演示 · 麦克风未开启")
+                    .font(KeFont.body(12)).foregroundStyle(Ink.secondary)
+                    .padding(.bottom, 16)
+            } else {
+                Color.clear.frame(height: 12)
+            }
+#else
+            Color.clear.frame(height: 12)
+#endif
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(CamelliaPalette.resolve(savedPalette).paper.ignoresSafeArea())
-        .task { await call.pickUp() }
+        .task {
+            await call.pickUp()
+#if DEBUG
+            if KeMotionLab.reel {
+                do {
+                    try await Task.sleep(for: .milliseconds(1400))
+                    pressing = true
+                    call.beginTalking()
+                    try await Task.sleep(for: .milliseconds(1800))
+                    pressing = false
+                    call.endTalking()
+                    try await Task.sleep(for: .milliseconds(2900))
+                    dismiss()
+                } catch { return }
+            }
+#endif
+        }
         .onDisappear { call.hangUp() }
     }
 
@@ -261,11 +319,11 @@ struct KeCallView: View {
         Text(pressing ? "松开发给柯" : "按住说话")
             .font(Ink.song(16))
             .foregroundStyle(pressing ? .white : Ink.primary)
-            .frame(width: 160, height: 160)
-            .background(Circle().fill(pressing ? Ink.accent : Color.white.opacity(0.55)))
-            .overlay(Circle().stroke(Ink.line, lineWidth: 0.8))
+            .frame(width: 184, height: 56)
+            .background(Capsule().fill(pressing ? Ink.accent : Color.white.opacity(0.78)))
+            .overlay(Capsule().stroke(Ink.line, lineWidth: 1))
             .scaleEffect(pressing ? 1.06 : 1)
-            .animation(.spring(response: 0.25), value: pressing)
+            .animation(reduced ? nil : .spring(response: 0.25), value: pressing)
             .opacity(call.phase == .waiting ? 0.4 : 1)
             .gesture(
                 DragGesture(minimumDistance: 0)
@@ -281,6 +339,7 @@ struct KeCallView: View {
                     }
             )
             .accessibilityLabel("按住说话")
+            .accessibilityIdentifier("motion-talk")
             .accessibilityAddTraits(.isButton)
     }
 

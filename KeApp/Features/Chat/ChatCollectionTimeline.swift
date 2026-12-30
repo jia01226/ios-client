@@ -3,6 +3,11 @@ import Foundation
 import SwiftUI
 import UIKit
 
+enum ChatThoughtIntent {
+    case details(String)
+    case toggle(String)
+}
+
 enum ChatTimelineItemKind: Equatable {
     case date(String)
     /// 111：她隔了一个钟头以上才回，中间放一行「你消失了 1 小时 36 分」
@@ -100,6 +105,7 @@ final class ChatTimelineItemsCache {
         let pinnedIDs: Set<Int>
         let revealCounts: [String: Int]?
         let voiceMode: Bool
+        let expandedThought: String?
     }
 
     private var key: Key?
@@ -113,6 +119,7 @@ final class ChatTimelineItemsCache {
         pinnedIDs: Set<Int>,
         revealCounts: [String: Int]?,
         voiceMode: Bool = false,
+        expandedThought: String? = nil,
         visibleSegmentCount: (Message) -> Int?
     ) -> [ChatTimelineItem] {
         let next = Key(
@@ -121,7 +128,8 @@ final class ChatTimelineItemsCache {
             quotedIDs: quotedIDs,
             pinnedIDs: pinnedIDs,
             revealCounts: revealCounts,
-            voiceMode: voiceMode
+            voiceMode: voiceMode,
+            expandedThought: expandedThought
         )
         if let key, key == next { return cached }
         key = next
@@ -134,6 +142,10 @@ final class ChatTimelineItemsCache {
             voiceMode: voiceMode,
             visibleSegmentCount: visibleSegmentCount
         )
+        if let expandedThought,
+           let row = cached.firstIndex(where: { $0.kind == .thinking && $0.messageID == expandedThought }) {
+            cached[row].inlineThought = ChatMotion.note(cached[row].message)
+        }
         return cached
     }
 }
@@ -151,6 +163,7 @@ struct ChatTimelineItem: Identifiable, Equatable {
     /// 她去设置里开关一下再回来，每行都以为没变，按旧高度摆，语音条和字就叠在一起
     var voiceMode = false
     var isMyVoiceNote = false
+    var inlineThought: String?
 
     var id: String {
         switch kind {
@@ -188,7 +201,7 @@ struct ChatTimelineItem: Identifiable, Equatable {
         case .thinking:
             // Thinking 这一行内容在弹窗里现读；12-04 起这一行后面写「几步 · 想了几秒」，服务器那份到了要重画
             // 12-06：还在想的时候那一行自己每秒跳；在想 / 想完、多用了一次工具，要重画
-            return lhs.message.how?.headline == rhs.message.how?.headline
+            return lhs.inlineThought == rhs.inlineThought && lhs.message.how?.headline == rhs.message.how?.headline
                 && lhs.message.cacheUsage == rhs.message.cacheUsage
                 && lhs.message.isStreaming == rhs.message.isStreaming
                 && (lhs.message.toolRuns?.count ?? 0) == (rhs.message.toolRuns?.count ?? 0)
@@ -528,7 +541,7 @@ struct ChatCollectionTimeline: UIViewControllerRepresentable, Equatable {
     let inputFocused: Bool
     let highlightedMessageID: String?
     let scrollToLatestRequest: Int
-    let onThinkingOpen: (String) -> Void
+    let onThinkingOpen: (ChatThoughtIntent) -> Void
     let onAttachmentTap: (ChatAttachment) -> Void
     var onRecall: (Message) -> Void = { _ in }
     var onSaveQuote: (Message) -> Void = { _ in }
@@ -691,7 +704,7 @@ final class ChatCollectionTimelineController: UIViewController,
     private var streamRevision: Int
     private var inputFocused: Bool
     private var highlightedMessageID: String?
-    private var onThinkingOpen: (String) -> Void
+    private var onThinkingOpen: (ChatThoughtIntent) -> Void
     private var onAttachmentTap: (ChatAttachment) -> Void
     private var onRecall: (Message) -> Void
     private var onSaveQuote: (Message) -> Void
@@ -745,7 +758,7 @@ final class ChatCollectionTimelineController: UIViewController,
         inputFocused: Bool,
         highlightedMessageID: String?,
         scrollToLatestRequest: Int,
-        onThinkingOpen: @escaping (String) -> Void,
+        onThinkingOpen: @escaping (ChatThoughtIntent) -> Void,
         onAttachmentTap: @escaping (ChatAttachment) -> Void,
         onRecall: @escaping (Message) -> Void,
         onSaveQuote: @escaping (Message) -> Void = { _ in },
@@ -889,7 +902,7 @@ final class ChatCollectionTimelineController: UIViewController,
         inputFocused newInputFocused: Bool,
         highlightedMessageID newHighlightedMessageID: String?,
         scrollToLatestRequest newScrollToLatestRequest: Int,
-        onThinkingOpen: @escaping (String) -> Void,
+        onThinkingOpen: @escaping (ChatThoughtIntent) -> Void,
         onAttachmentTap: @escaping (ChatAttachment) -> Void,
         onRecall: @escaping (Message) -> Void,
         onSaveQuote: @escaping (Message) -> Void = { _ in },
@@ -931,7 +944,8 @@ final class ChatCollectionTimelineController: UIViewController,
             ? Array(newItems.dropFirst(oldItems.count))
             : []
         let appendedOwnMessage = appendedItems.contains { $0.message.sender == .me }
-        let timelineChanged = oldIDs != newIDs || oldStreamRevision != newStreamRevision
+        let foldChanged = oldIDs == newIDs && zip(oldItems, newItems).contains { $0.inlineThought != $1.inlineThought }
+        let timelineChanged = foldChanged || oldIDs != newIDs || oldStreamRevision != newStreamRevision
         let shouldFollowLatest = ChatTimelineFollowPolicy.shouldFollowLatest(
             timelineChanged: timelineChanged,
             wasFollowingLatest: wasFollowingLatest,
@@ -950,7 +964,7 @@ final class ChatCollectionTimelineController: UIViewController,
 
         // 121：一个个冒出来的气泡是插进来的新格子；拉回记录换成服务器那条时，没变的格子不碰。
         if let changes = ChatTimelineChanges.between(oldItems, newItems) {
-            apply(changes, followLatest: follow.followNow, arrivalBefore: arrivalBefore)
+            apply(changes, followLatest: follow.followNow, arrivalBefore: arrivalBefore, foldChanged: foldChanged)
         } else {
             rowHeights.prune(keeping: Set(newIDs))
             // 128：她在滑的时候不拿快照摆回去（快照是这一刻的，摆回去那一下她的手已经往上走了）
@@ -1055,7 +1069,8 @@ final class ChatCollectionTimelineController: UIViewController,
     private func apply(
         _ changes: ChatTimelineChanges,
         followLatest: Bool,
-        arrivalBefore: BubbleArrivalAnimator<String>.Positions? = nil
+        arrivalBefore: BubbleArrivalAnimator<String>.Positions? = nil,
+        foldChanged: Bool = false
     ) {
         guard !changes.isEmpty else {
             if followLatest { scrollToLatest(animated: false) }
@@ -1098,6 +1113,9 @@ final class ChatCollectionTimelineController: UIViewController,
                     if let arrivalBefore, !inserted.isEmpty {
                         self.animateArrival(from: arrivalBefore, inserted: changes.inserted)
                     }
+                }
+                if foldChanged, !self.userIsScrolling, let arrivalBefore {
+                    self.arrival.animate(from: arrivalBefore)
                 }
             }
         }
@@ -1366,7 +1384,9 @@ final class ChatCollectionTimelineController: UIViewController,
             ChatGapRow(minutes: minutes)
                 .environmentObject(Theme.shared)
         case .thinking:
+            VStack(alignment: .leading, spacing: 0) {
             ThinkingTimelineRow(
+                expanded: item.inlineThought != nil,
                 detail: item.message.how?.headline ?? "",
                 cacheSummary: item.message.cacheUsage?.compactLine
                     ?? ((item.message.how?.model.lowercased().contains("claude") == true
@@ -1375,10 +1395,18 @@ final class ChatCollectionTimelineController: UIViewController,
                 liveSince: item.message.isStreaming && item.message.how == nil ? item.message.time : nil,
                 liveSteps: item.message.toolRuns?.count ?? 0
             ) { [weak self] in
-                self?.onThinkingOpen(item.messageID)
+                guard let self, let current = self.items.first(where: { $0.id == item.id }) else { return }
+                let canFold = !current.message.isStreaming && ChatMotion.note(current.message) != nil
+                self.onThinkingOpen(canFold ? .toggle(item.messageID) : .details(item.messageID))
+            }
+            .accessibilityIdentifier("thinking-entry-\(item.messageID)")
+            if let text = item.inlineThought {
+                FoldedThought(text: text) { [weak self] in
+                    self?.onThinkingOpen(.details(item.messageID))
+                }
+            }
             }
             .environmentObject(Theme.shared)
-            .accessibilityIdentifier("thinking-entry-\(item.messageID)")
         case .tool:
             if let toolRun = item.toolRun {
                 ChatToolStatusRow(toolRun: toolRun)

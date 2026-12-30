@@ -509,7 +509,7 @@ actor APIClient {
         configuration.timeoutIntervalForRequest = 30
         configuration.timeoutIntervalForResource = 300
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-ui-test-companion") {
+        if KeMotionLab.isolated || ProcessInfo.processInfo.arguments.contains("-ui-test-companion") {
             configuration.protocolClasses = [CompanionPreviewTransport.self]
         }
         #endif
