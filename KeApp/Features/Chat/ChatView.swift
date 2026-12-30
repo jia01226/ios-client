@@ -137,7 +137,8 @@ struct ChatView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
             if case .ready = vm.phase {
-                if theme.skin != .night && !theme.isBedroom && wallpaperStore.background != .photo {
+                if theme.skin != .night && !theme.isBedroom && !theme.chatPalette.usesPlainPaper
+                    && wallpaperStore.background != .photo {
                     Color.clear.overlay { Image("ChatAtmosphere").resizable().scaledToFill().opacity(0.66) }
                         .clipped().ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
                 }
@@ -1162,7 +1163,7 @@ struct ChatView: View {
                 .frame(width: 40, height: 40)
                 .background(
                     Circle()
-                        .fill(theme.sendColor)
+                        .fill(theme.usesIvoryChat ? Color(hex: 0xA67639) : theme.sendColor)
                 )
                 // 137：圆还是这么大，能点的地方补到 44×44
                 .modifier(ChatHitSlop(visible: 40, 40, target: theme.metric.touchTarget))

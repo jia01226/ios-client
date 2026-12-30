@@ -1,13 +1,12 @@
 import SwiftUI
 
-/// 「我们」02 玫瑰水光。只作用于日历，不改变聊天和「柯的」的主题色。
+/// 纸色、墨色和金色与聊天页共用；班次和生理期等标记仅用于日历。
 enum RoseInk {
-    static let paper = Color(hex: 0xFFFDFC)
-    static let cream = Color(hex: 0xFAF4EE)
-    static let title = Color(hex: 0x3B3047)
+    static let paper = Color(hex: IvoryPalette.paper)
+    static let title = Color(hex: IvoryPalette.ink)
     static let selected = title
     static let figure = title
-    static let caption = Color(hex: 0x765364)
+    static let caption = Color(hex: IvoryPalette.caption)
     static let inactive = caption
     static let monthControl = caption
     static let reminder = caption
@@ -19,7 +18,7 @@ enum RoseInk {
     static let range = Color(hex: 0xFBEBEE)
     static let today = Color(hex: 0xF0CFD6)
     static let rose = Color(hex: 0xD98C96)
-    static let active = Color(hex: 0xC79855)
+    static let active = Color(hex: IvoryPalette.gold)
     static let pin = active
     static let timeline = active.opacity(0.34)
     static let separator = rose.opacity(0.42)

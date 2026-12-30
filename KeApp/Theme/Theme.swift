@@ -358,6 +358,10 @@ final class Theme: ObservableObject {
     var pageBackground: Color { skin == .night ? effectiveBackground : pageColor.bg }
     var pageAccent: Color { skin == .night ? effectiveAccent : pageColor.accent }
 
+    var usesIvoryChat: Bool {
+        skin == .day && !isBedroom && !lockscreenGlass && chatPalette.usesPlainPaper
+    }
+
     var sendColor: Color { skin == .night ? color.accentSoft : Color(hex: chatPalette.send) }
 
     var color: Palette {

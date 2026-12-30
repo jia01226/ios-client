@@ -21,7 +21,7 @@ struct BubbleSwatch: Identifiable, Equatable {
     /// 第一个是默认：设计稿那块淡粉（她）/ 近白（柯）；「月光浅粉」就是 125 和以前的那两种粉。
     static let all: [BubbleSwatch] = [
         // 128：她的粉比 127 深一点点（实心以后 F6E8EC 和底色几乎分不出来）
-        .init(id: "blush", name: "粉白", me: 0xF3DDE4, ke: 0xFFFFFF),
+        .init(id: "blush", name: "粉白", me: IvoryPalette.pink, ke: 0xFFFFFF),
         .init(id: "moonlight", name: "月光浅粉", me: Morandi.own, ke: Morandi.reply),
         .init(id: "cream", name: "奶白", me: 0xFBF5EC, ke: 0xFFFCF6),
         .init(id: "mist", name: "雾粉", me: 0xE6C6D0, ke: 0xF5E4E7),

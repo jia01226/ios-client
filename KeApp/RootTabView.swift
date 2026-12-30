@@ -90,8 +90,9 @@ struct RootTabView: View {
                 }
             }
             .background {
-                // 两个山茶页用原稿的 #FFFEFE，不叠聊天页的环境光，也不改已保存的聊天主题。
-                if selection == .us || selection == .drawer {
+                if selection == .us {
+                    RoseInk.paper.ignoresSafeArea()
+                } else if selection == .drawer {
                     CamelliaPalette.blush.paper.ignoresSafeArea()
                 } else if selection != .ke {
                     theme.pageBackground.ignoresSafeArea()
@@ -205,9 +206,10 @@ struct RootTabView: View {
     /// 手指按在底栏上左右滑，那块亮跟着手指走（稍微放大一点，像个放大镜），滑过一格轻轻震一下，松手就到那一页。点也照样能点。
     private static let dockTabs: [(Tab, String)] = [(.ke, "柯"), (.us, "我们"), (.drawer, "柯的")]
     private var simpleTabBar: some View {
-        let tabTitle = selection == .us ? RoseInk.title : selection == .drawer ? BloomInk.title : Ink.primary
-        let tabInactive = selection == .us ? RoseInk.caption : selection == .drawer ? BloomInk.inactive : Ink.secondary
-        let tabPin = selection == .us ? RoseInk.pin : selection == .drawer ? BloomInk.pin : KeColor.accent
+        let sharedInk = selection == .us || (selection == .ke && theme.usesIvoryChat)
+        let tabTitle = sharedInk ? RoseInk.title : selection == .drawer ? BloomInk.title : Ink.primary
+        let tabInactive = sharedInk ? RoseInk.caption : selection == .drawer ? BloomInk.inactive : Ink.secondary
+        let tabPin = sharedInk ? RoseInk.pin : selection == .drawer ? BloomInk.pin : KeColor.accent
         let tabs = Self.dockTabs
         let current = tabs.firstIndex { $0.0 == selection } ?? 0
         return GeometryReader { geo in

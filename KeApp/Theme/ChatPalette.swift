@@ -1,5 +1,19 @@
 import SwiftUI
 
+/// 「柯」的默认日间主题和「我们」共用一张纸；不改「柯的」和用户自选主题。
+enum IvoryPalette {
+    static let paper: UInt32 = 0xFFFDFC
+    static let ink: UInt32 = 0x3B3047
+    static let caption: UInt32 = 0x765364
+    static let gold: UInt32 = 0xC79855
+    static let bronze: UInt32 = 0x976C38
+    static let pink: UInt32 = 0xF3DDE4
+
+    static func chatPaper(_ choice: CamelliaPalette) -> Color {
+        choice == .blush ? Color(hex: paper) : choice.paper
+    }
+}
+
 struct ChatPalette: Identifiable {
     let id: String
     let name: String
@@ -12,8 +26,7 @@ struct ChatPalette: Identifiable {
     var secondary: UInt32? = nil
     var onAccent: UInt32? = nil
     var glow: Double = 1
-    /// 127：聊天底下铺设计稿那张淡粉底图（烤好的静态图，代替会漂的光晕）。气泡颜色改成她自己在话笺里挑。
-    var atmosphereImage = false
+    var usesPlainPaper: Bool { id == Self.blushID }
     var reply: UInt32 {
         switch id {
         case "blush": return 0xFFFFFF
@@ -27,9 +40,9 @@ struct ChatPalette: Identifiable {
     }
     static let blushID = "blush"
     static let all: [ChatPalette] = [
-        // 126：跟「我们」「柯的」同一张粉白纸（设计稿 blush.css）：纸 #FFFEFE、字 #564653 / #7A6572、强调 #8C617A
-        .init(id: blushID, name: "粉白", base: 0xFFFEFE, ink: 0x564653, accent: 0x8C617A, tint: 0xF2DCE5, send: 0x8C617A,
-              secondary: 0x7A6572, onAccent: 0xFFFFFF, glow: 0.22, atmosphereImage: true),
+        .init(id: blushID, name: "粉白", base: IvoryPalette.paper, ink: IvoryPalette.ink,
+              accent: IvoryPalette.bronze, tint: IvoryPalette.pink, send: IvoryPalette.gold,
+              secondary: IvoryPalette.caption, onAccent: 0xFFFFFF, glow: 0),
         .init(id: "moonlight-pink", name: "月光浅粉", base: Morandi.background, ink: Morandi.ink, accent: Morandi.rose, tint: Morandi.own, send: Morandi.send),
         .init(id: "champagne", name: "奶油香槟", base: 0xFFFCF7, ink: 0x40382E, accent: 0xA58E63, tint: 0xE8D6B5, send: 0xE1CFA8),
         .init(id: "rose", name: "焦糖玫瑰", base: 0xFCF7F3, ink: 0x493A35, accent: 0xA0796E, tint: 0xDDBEB0, send: 0xD9B4A5),

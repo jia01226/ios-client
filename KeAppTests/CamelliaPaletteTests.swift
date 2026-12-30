@@ -90,18 +90,33 @@ final class CamelliaPaletteTests: XCTestCase {
     func testBlushChatPaletteUsesMockupInkAndWhiteSendGlyph() throws {
         let blush = try XCTUnwrap(ChatPalette.all.first { $0.id == ChatPalette.blushID })
         XCTAssertEqual(blush.name, "粉白")
-        XCTAssertEqual(blush.base, 0xFFFEFE)
-        XCTAssertEqual(blush.ink, 0x564653)
-        XCTAssertEqual(blush.secondary, 0x7A6572)
-        XCTAssertEqual(blush.accent, 0x8C617A)
-        XCTAssertTrue(blush.atmosphereImage)
+        XCTAssertEqual(blush.base, 0xFFFDFC)
+        XCTAssertEqual(blush.ink, 0x3B3047)
+        XCTAssertEqual(blush.secondary, 0x765364)
+        XCTAssertEqual(blush.accent, 0x976C38)
+        XCTAssertTrue(blush.usesPlainPaper)
+        XCTAssertEqual(blush.glow, 0)
         let palette = Palette.chat(blush)
         XCTAssertEqual(hex(palette.textOnAccent), 0xFFFFFF)
-        XCTAssertEqual(hex(palette.textSecondary), 0x7A6572)
+        XCTAssertEqual(hex(palette.textSecondary), 0x765364)
+        XCTAssertEqual(hex(palette.bubbleMe), 0xF3DDE4)
+        XCTAssertEqual(hex(palette.bubbleKe), 0xFFFFFF)
+        XCTAssertEqual(hex(palette.bg), hex(RoseInk.paper))
+        XCTAssertEqual(hex(palette.textPrimary), hex(RoseInk.title))
+        XCTAssertEqual(blush.send, 0xC79855)
+        XCTAssertEqual(blush.send, hex(RoseInk.pin))
         // 原来几款不受影响
         let moon = try XCTUnwrap(ChatPalette.all.first { $0.id == "moonlight-pink" })
-        XCTAssertFalse(moon.atmosphereImage)
+        XCTAssertFalse(moon.usesPlainPaper)
         XCTAssertEqual(hex(Palette.chat(moon).textOnAccent), Morandi.ink)
+    }
+
+    func testChatAndCalendarShareDefaultPaperWithoutReplacingCustomPaper() {
+        XCTAssertEqual(hex(IvoryPalette.chatPaper(.blush)), 0xFFFDFC)
+        XCTAssertEqual(hex(IvoryPalette.chatPaper(.blush)), hex(RoseInk.paper))
+        for paper in CamelliaPalette.allCases where paper != .blush {
+            XCTAssertEqual(hex(IvoryPalette.chatPaper(paper)), hex(paper.paper))
+        }
     }
 
     private func hex(_ color: Color) -> UInt32 {

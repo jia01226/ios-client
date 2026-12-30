@@ -28,48 +28,39 @@ struct LunarArtwork: View {
             }
         }
         .frame(width: width, height: 181*s)
-        .mask(LinearGradient(stops: [.init(color: .clear, location: 0),
-                                     .init(color: .black, location: 0.10),
-                                     .init(color: .black, location: 0.87),
-                                     .init(color: .clear, location: 1)],
+        // 镜像前在原图右侧渐隐，镜像后把留白让给左侧纪念日数字。
+        .mask(LinearGradient(stops: [.init(color: .black, location: 0.58),
+                                     .init(color: .black.opacity(0.73), location: 0.75),
+                                     .init(color: .clear, location: 0.98)],
                              startPoint: .leading, endPoint: .trailing))
-        // 和网页的 426pt 水面使用同一个花心、镜像和偏移，花与水中倒影一起走。
-        .scaleEffect(x: -0.99, y: 0.99, anchor: UnitPoint(x: 155.4/426, y: 99/181))
-        .offset(x: 141*s)
-        .background(LinearGradient(colors: [Color(hex: 0xF8E7E9), Color(hex: 0xF3D8D9), RoseInk.paper],
-                                   startPoint: .top, endPoint: .bottom))
+        .scaleEffect(x: -1, y: 1)
+        .offset(x: 29*s)
         .clipped()
-        .saturation(0.94).contrast(0.99)
+        .saturation(0.85)
         .mask(LinearGradient(stops: [.init(color: .clear, location: 0),
-                                     .init(color: .black, location: 0.38),
-                                     .init(color: .black, location: 0.74),
+                                     .init(color: .black, location: 0.31),
+                                     .init(color: .black, location: 0.75),
                                      .init(color: .clear, location: 1)],
                              startPoint: .top, endPoint: .bottom))
     }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            LinearGradient(colors: [RoseInk.cream.opacity(0.74), Color(hex: 0xFFF9F9), RoseInk.paper],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
-            water.offset(y: 140*s)
-            // 只让玫瑰色落在远水上，花的白边和金蕊保持原色。
-            ZStack {
-                RoseInk.rose.opacity(0.14).blendMode(.color)
-                EllipticalGradient(colors: [RoseInk.today.opacity(0.55), .clear],
-                                   center: UnitPoint(x: 0.54, y: 0.4), startRadiusFraction: 0, endRadiusFraction: 0.61)
-                EllipticalGradient(colors: [RoseInk.rose.opacity(0.30), .clear],
-                                   center: UnitPoint(x: 0.89, y: 0.45), startRadiusFraction: 0, endRadiusFraction: 0.46)
-            }
-            .mask(EllipticalGradient(colors: [.clear, .black],
-                                     center: UnitPoint(x: 296/426, y: 220/321),
-                                     startRadiusFraction: 0.06, endRadiusFraction: 0.2))
-            EllipticalGradient(colors: [Color(hex: 0xFFF9F8), Color(hex: 0xFFF9F8).opacity(0.82), .clear],
-                               center: UnitPoint(x: 0.08, y: 0.51), startRadiusFraction: 0, endRadiusFraction: 0.46)
+            RoseInk.paper
+            water.offset(y: 135*s)
+            // 只在数字下面衬同色纸，不再给天空、远水或倒影染粉。
+            RadialGradient(stops: [.init(color: RoseInk.paper, location: 0.04),
+                                   .init(color: RoseInk.paper.opacity(0.91), location: 0.40),
+                                   .init(color: RoseInk.paper.opacity(0), location: 1)],
+                           center: .center, startRadius: 0, endRadius: 190*s)
+                .frame(width: 380*s, height: 380*s)
+                .scaleEffect(x: 1, y: 120.0/190.0)
+                .position(x: 38*s, y: 162*s)
         }
         .frame(width: width, height: 321*s, alignment: .topLeading)
         .clipped()
         .compositingGroup()
-        .mask(LinearGradient(stops: [.init(color: .black, location: 0.80), .init(color: .clear, location: 1)],
+        .mask(LinearGradient(stops: [.init(color: .black, location: 0.88), .init(color: .clear, location: 1)],
                              startPoint: .top, endPoint: .bottom))
         .allowsHitTesting(false).accessibilityHidden(true)
         .task(id: reduced) {

@@ -19,6 +19,10 @@ struct ThinkingTimelineRow: View {
     var liveSteps: Int = 0
     let onOpen: () -> Void
 
+    private var thinkingTitle: Text {
+        Text("Thinking").foregroundColor(theme.usesIvoryChat ? theme.chatAccent : theme.chatTextSecondary)
+    }
+
     var body: some View {
         Button(action: onOpen) {
             HStack(alignment: .center, spacing: theme.metric.gapS) {
@@ -28,11 +32,11 @@ struct ThinkingTimelineRow: View {
                             if let liveSince, detail.isEmpty {
                                 TimelineView(.periodic(from: liveSince, by: 1)) { context in
                                     let seconds = max(0, Int(context.date.timeIntervalSince(liveSince)))
-                                    (Text("Thinking") + Text(Self.liveDetail(steps: liveSteps, seconds: seconds)).font(theme.font.caption))
+                                    (thinkingTitle + Text(Self.liveDetail(steps: liveSteps, seconds: seconds)).font(theme.font.caption))
                                         .monospacedDigit()
                                 }
                             } else {
-                                Text("Thinking") + Text(detail).font(theme.font.caption)
+                                thinkingTitle + Text(detail).font(theme.font.caption)
                             }
                         }
                         .lineLimit(1)
@@ -64,7 +68,8 @@ struct ThinkingTimelineRow: View {
         .padding(.leading, theme.metric.thinkingLineGap + theme.metric.thinkingLineWidth)
         .overlay(alignment: .bottomLeading) {
             Rectangle()
-                .fill(theme.color.accentSoft.opacity(theme.glass.thinkingLineOpacity))
+                .fill(theme.usesIvoryChat ? Color(hex: 0xE2C8A2)
+                      : theme.color.accentSoft.opacity(theme.glass.thinkingLineOpacity))
                 .frame(
                     width: theme.metric.thinkingLineWidth,
                     height: theme.metric.thinkingLineHeight

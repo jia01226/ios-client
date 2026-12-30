@@ -495,6 +495,7 @@ struct KeEffortPage: View {
 // MARK: - 气泡预览：拖滑杆、换颜色时跟着变
 
 struct KeBubblePreview: View {
+    @AppStorage(CamelliaPalette.storageKey) private var savedPaper = CamelliaPalette.defaultPalette.rawValue
     @EnvironmentObject private var theme: Theme
 
     var fontSize: Double?
@@ -507,11 +508,11 @@ struct KeBubblePreview: View {
         }
         .padding(14)
         .background {
-            // 127：预览底下垫和聊天页一样的纸（粉白那款带设计稿的淡粉底图），浓度看着才准
-            ZStack {
-                theme.color.bg
-                if theme.chatPalette.atmosphereImage && theme.skin == .day {
-                    Color.clear.overlay { Image("ChatAtmosphere").resizable().scaledToFill() }
+            Group {
+                if theme.chatPalette.usesPlainPaper && theme.skin == .day && !theme.isBedroom {
+                    IvoryPalette.chatPaper(CamelliaPalette.resolve(savedPaper))
+                } else {
+                    theme.color.bg
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))

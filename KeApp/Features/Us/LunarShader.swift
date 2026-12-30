@@ -8,7 +8,7 @@ vertex Vertex tideVertex(uint i [[vertex_id]]) {
   float2 uv=float2(i==1 ? 2. : 0.,i==2 ? 2. : 0.);
   return {float4(uv.x*2.-1.,1.-uv.y*2.,0.,1.),uv};
 }
-constant float3 sun=float3(1.78,.91,1.27);
+constant float3 sun=float3(1.60,.87,1.01);
 constant float2 tideSize = float2(426.,181.);
 constant float2 anchor = float2(155.4,99.);
 constant float TAU=6.28318530718;
